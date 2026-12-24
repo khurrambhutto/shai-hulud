@@ -20,6 +20,7 @@ export class Ride {
   this.terrain=terrain
   this.path=new Float64Array(capacity*3)
   this.wake=new Float64Array(capacity)
+  this.twist=new Float64Array(capacity)
   this.reset()
  }
  reset(){
@@ -34,6 +35,8 @@ export class Ride {
   this.flying=this.wasRise=this.wasDive=false
   this.boostLeft=this.boost=0
   this.wake.fill(0)
+  this.twist.fill(0)
+  this.bank=0
   for(let i=1-capacity;i<=0;i++)this.mark(i,0,i*step)
   this.ground=this.floor(0,0);this.groundRate=0
  }
@@ -169,32 +172,48 @@ export class Ride {
    }
    this.distance+=ds;this.x+=dx*ds;this.z+=dz*ds
    const before=this.height
+   const previousBank=this.bank
+   // Torque builds at the lip after the hook goes up. At the top of a
+   // full-speed carve the crown of a 3 m ring moves over 2 m sideways.
+   // Ordinary steering gets a smaller speed-dependent bank. Level out
+   // during a dive to keep the low foot clear of the sand.
+   const torque=hook.side?turn:.26*this.steer*this.speed/maxSpeed
+   const load=torque*(1-smooth(.15,1.7,-this.height))
+   this.bank=damp(this.bank,load*(.66+.2*this.speed/maxSpeed),11,h)
+   if(!load&&Math.abs(this.bank)<.00001)this.bank=0
    this.vertical(h,keys)
    // At speed the body passes through the arc left by the head. When slow,
    // the same motion runs down the body as a ripple instead of standing still.
    const flow=h*(this.speed+13*Math.exp(-this.speed*this.speed/50))
    const j=Math.floor(this.travel/step)+1
    if(j*step<=this.travel+flow){
-    this.wake[j&(capacity-1)]=mix(before,this.height,(j*step-this.travel)/flow)
+    const f=(j*step-this.travel)/flow
+    this.wake[j&(capacity-1)]=mix(before,this.height,f)
+    this.twist[j&(capacity-1)]=mix(previousBank,this.bank,f)
    }
    this.travel+=flow
   }
  }
  // Head offset as it reaches distance s down the body.
- offset(s){
-  if(s<=0)return this.height
+ offset(s,history=this.wake,head=this.height){
+  if(s<=0)return head
   const u=(this.travel-s)/step,i=Math.floor(u),last=Math.floor(this.travel/step)
-  const a=this.wake[i&(capacity-1)]
-  if(i<last)return mix(a,this.wake[(i+1)&(capacity-1)],u-i)
+  const a=history[i&(capacity-1)]
+  if(i<last)return mix(a,history[(i+1)&(capacity-1)],u-i)
   const gap=this.travel/step-last
-  return gap>1e-6?mix(a,this.height,(u-i)/gap):this.height
+  return gap>1e-6?mix(a,head,(u-i)/gap):head
+ }
+ // The first three metres roll together under the saddle and both hooks.
+ // The other rings take up the twist in sequence as they cross the curve.
+ bankAt(s){
+  return this.offset(Math.max(0,s-3)*.86,this.twist,this.bank)*(1-smooth(7,34,s))
  }
  // Recorded sand height at distance s along the path.
  bed(s){
   const u=(this.distance-s)/step,i=Math.floor(u)
   return mix(this.path[(i&(capacity-1))*3+2],this.path[((i+1)&(capacity-1))*3+2],u-i)
  }
- // Write head-relative XZ, world height and speed to one row of the spine.
+ // Write head-relative XZ, world height and roll to one row of the spine.
  sample(s,out,k){
   const u=(this.distance-s)/step,i=Math.floor(u),f=u-i
   const a=(i&(capacity-1))*3,b=((i+1)&(capacity-1))*3
@@ -226,6 +245,18 @@ export class Ride {
   const head=.26+(.42+1.02*this.motion)*wave
   const body=-1.76+wave*(1.4+1.49*this.motion)
   let y=base+offset+mix(head,body,smooth(3,15,s))-7*smooth(22,40,s)
+  // The outside shoulder rises out of the sand and then sinks back into
+  // the track. Yield to a deliberate dive or a jump already in progress.
+  const bank=this.bankAt(s)
+  const load=Math.abs(bank)*(1-smooth(.2,2.5,Math.abs(raw)))
+  y+=load*(2.9-.8*wave)*(1-smooth(3,23,s))
+  // The head reaches into the turn while the trailing body is still
+  // planted in its trench. Keep the lip and saddle on the same tangent.
+  if(Math.abs(this.bank)>.24&&s<14){
+   const reach=2.2*this.bank*smooth(.24,.74,Math.abs(this.bank))*(1-smooth(2.5,14,s))
+   x+=reach*Math.cos(this.heading)
+   z-=reach*Math.sin(this.heading)
+  }
   // Rounded limit for the saddle, about 3 m above the spine, to clear the sand.
   const guard=1-smooth(4,12,s)
   if(guard>0){
@@ -236,6 +267,6 @@ export class Ride {
   y-=.91*smooth(.18,.95,-this.lift)*Math.max(0,1-s/2.85)**2
   out[k]=x
   out[k+1]=y
-  out[k+2]=z;out[k+3]=this.speed
+  out[k+2]=z;out[k+3]=bank
  }
 }

@@ -46,12 +46,18 @@ function add(build,vertexShader,fragmentShader,casts=false,order=0){
   renderer.compile(new T.Mesh(new T.BufferGeometry(),material),cam,parent)
  }
  pending.push(()=>{
-  // A list of geometries shares the materials. Each piece has its own bounds.
-  const g=build(),pieces=Array.isArray(g)?g:[g]
-  for(const [parent,material] of passes)for(const piece of pieces){
-   const mesh=new T.Mesh(piece,material)
-   mesh.renderOrder=order
-   mesh.frustumCulled=pieces.length>1;parent.add(mesh)
+  // Pieces share the materials and have bounds of their own for culling.
+  // With multisampling, some drivers leave stray samples of the clear color
+  // along an edge that is finished by a later draw. Draw each surface whole
+  // there, over the sky. Phones and the shadow map do not multisample.
+  const {whole,pieces}=build()
+  for(const [parent,material] of passes){
+   const split=pieces&&(mobile||parent===casters)
+   for(const g of split?pieces:[whole]){
+    const mesh=new T.Mesh(g,material)
+    mesh.renderOrder=order
+    mesh.frustumCulled=!!split;parent.add(mesh)
+   }
   }
  })
 }
@@ -98,6 +104,12 @@ mat2 frame(float s){
  float m=level(s+.5)-level(s-.5);
  return mat2(1.,m,-m,1.)*inversesqrt(1.+m*m);
 }
+// Roll across a ring before pitching and yawing it along the spine.
+mat2 bankAt(float s){
+ float u=clamp(s*2.+1.,0.,110.99);
+ float a=mix(heights[int(u)].w,heights[int(u)+1].w,fract(u));
+ return mat2(cos(a),-sin(a),sin(a),cos(a));
+}
 vec3 sky(vec3 d){
  float l=max(0.,dot(d,sun));
  vec3 c=mix(vec3(.925,.836,.712),vec3(.494,.533,.544),1.-exp(-max(d.y,0.)*3.6));
@@ -127,17 +139,16 @@ float visibility(vec3 n){
 }
 `
 const project='gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);'
-add(()=>new T.SphereGeometry(295,48,32),common+`void main(){p=position+cameraPosition;${project}}`,common+`void main(){
+add(()=>({whole:new T.SphereGeometry(295,48,32)}),common+`void main(){p=position+cameraPosition;${project}}`,common+`void main(){
  vec3 d=normalize(p-cameraPosition);
  vec2 u=d.xz/max(.035,d.y)*vec2(1.8,5.);
  float wisps=noise(u)*.5+noise(u*2.1)*.3+noise(u*5.)*.2;
  gl_FragColor=vec4(sky(d)+smoothstep(.45,.85,wisps)*smoothstep(.01,.24,d.y)*.024,1.);
-}`,false,1) // Last, to shade only the sky that shows.
+}`,false,mobile?1:0) // Without multisampling, shade only the sky that shows.
 
 // Dense mesh nearby and progressively larger cells towards the horizon.
-// Tiles behind or beside the camera skip the vertex shader altogether.
 function buildGround(){
- const segments=mobile?240:400,tile=segments/8,cols=segments+1
+ const segments=mobile?240:400,tile=mobile?segments/8:segments,cols=segments+1
  const line=Float32Array.from({length:cols},(_,i)=>{
   const u=Math.fround(i*2/segments-1)
   return u*(38+165*u**4)
@@ -145,6 +156,7 @@ function buildGround(){
  const xyz=new Float32Array(cols*cols*3)
  for(let i=0,z=0;z<cols;z++)for(let x=0;x<cols;x++,i+=3){xyz[i]=line[x];xyz[i+2]=line[z]}
  const ground=new T.BufferGeometry(),tiles=[]
+ // Tiles behind or beside the camera skip the vertex shader altogether.
  ground.setAttribute('position',new T.BufferAttribute(xyz,3))
  for(let z=0;z<segments;z+=tile)for(let x=0;x<segments;x+=tile){
   const index=new (cols*cols>65535?Uint32Array:Uint16Array)(tile*tile*6)
@@ -160,7 +172,7 @@ function buildGround(){
   ])
   tiles.push(piece)
  }
- return tiles
+ return {whole:tiles[0],pieces:mobile&&tiles}
 }
 add(buildGround,common+`
 varying float lightMask;
@@ -245,7 +257,7 @@ function addWorm(rows,cols,count,type,offset){
   g.setAttribute('position',new T.BufferAttribute(xyz,3))
   g.setAttribute('normal',new T.BufferAttribute(vertexNormals(xyz,idx),3))
   g.setIndex(new T.BufferAttribute(idx,1))
-  let pieces=g
+  let pieces
   if(type===0){
    // Cut the body into short tubes. boundWorm() moves their bounds every frame.
    const bands=5,band=(rows-1)/bands
@@ -260,16 +272,17 @@ function addWorm(rows,cols,count,type,offset){
     return piece
    })
   }
-  return pieces
+  return {whole:g,pieces}
  },common+`
   varying vec3 local;
   void main(){
    local=position;
    float s=position.z;
-   mat2 rot=frame(s);
-   p=vec3(position.x,level(s),0.);
-   p.yz+=rot*vec2(position.y,0.);
-   v=vec3(normal.xy,-normal.z);v.yz=rot*v.yz;
+   mat2 rot=frame(s),roll=bankAt(s);
+   vec2 ring=roll*position.xy;
+   p=vec3(ring.x,level(s),0.);
+   p.yz+=rot*vec2(ring.y,0.);
+   v=vec3(roll*normal.xy,-normal.z);v.yz=rot*v.yz;
    mat2 yaw=bearing(s);
    p.xz=centerAt(s).xz+yaw*p.xz;
    v.xz=yaw*v.xz;
@@ -337,7 +350,7 @@ function buildRider(){
  g.setAttribute('normal',new T.BufferAttribute(vertexNormals(xyz,index),3))
  g.setIndex(new T.BufferAttribute(index,1))
  g.setAttribute('joint',new T.BufferAttribute(rig.ids,1))
- return g
+ return {whole:g}
 }
 add(buildRider,common+`
  attribute vec4 tint;
@@ -388,6 +401,9 @@ add(buildRider,common+`
   q*=.9;
   float anchor=smoothstep(.5,.87,abs(mix(q.x,.9*position.x,hookWeight)));
   q.y+=mix(3.052+.061*q.x,2.837-.067*q.x,anchor);
+  mat2 roll=bankAt(s);
+  q.xy=roll*q.xy;
+  posedNormal.xy=roll*posedNormal.xy;
   p=vec3(q.x,level(s),-s);
   p.yz+=frame(s)*q.yz;
   float seat=s-q.z;
@@ -396,6 +412,10 @@ add(buildRider,common+`
   v=posedNormal;v.yz=frame(s)*v.yz;
   mat2 yaw=bearing(s);
   p.xz=centerAt(s).xz+yaw*vec2(p.x,p.z+s);
+  if(hookWeight>0.&&local.y<.78){
+   vec2 contact=centerAt(seat).xz+bearing(seat)*vec2(q.x,fixedPoint.y+seat);
+   p.xz=mix(p.xz,contact,hookWeight*(1.-smoothstep(.08,.78,local.y)));
+  }
   v.xz=yaw*v.xz;
   ${project}
  }`,common+shade+`
@@ -575,9 +595,9 @@ function show(id,value){
 }
 const shadowTarget=new T.Vector3()
 function draw(dt){
- rig.update(ride.hook)
+ rig.update(ride.hook,ride.bank)
  uniforms.hookWeight.value=ride.hook.weight
- uniforms.hookSide.value=ride.hook.side
+ uniforms.hookSide.value=-ride.hook.side
  fillSpine(ride,profile);boundWorm()
  uniforms.origin.value.set(ride.x,ride.z)
  uniforms.turn.value=ride.steer;uniforms.impact.value=ride.impact||0;uniforms.lift.value=ride.lift;uniforms.clock.value=ride.time

@@ -381,7 +381,8 @@ export function createSplash(scene,field,renderer,mobile=false){
   uniforms.rowPhase.value=phase-now
   if(now>tick)profile.copyWithin(2*stride,stride)
   profile.set(spine.subarray(4,4+stride))
-  for(let i=0;i<stride;i+=4){profile[i]+=ride.x;profile[i+2]+=ride.z}
+  // Emission history stores velocity in the slot used for mesh roll.
+  for(let i=0;i<stride;i+=4){profile[i]+=ride.x;profile[i+2]+=ride.z;profile[i+3]=ride.speed}
   if(tick<0||now<tick){
    for(let j=1;j<ROWS;j++)profile.copyWithin(j*stride,0,stride)
   }else if(now!==tick)profile.copyWithin(stride,0,stride)

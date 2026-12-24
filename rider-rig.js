@@ -55,18 +55,21 @@ export function riderRig(count){
  ids.fill(16,72680,74984)
  const neck=v(0,1.17,-.17)
  const pelvis=v(0,.614,-.055)
- function update({side,raise,lean,t,weight}){
+ function update({side:direction,raise,lean,t,weight},roll){
   if(!weight)return
+  // The rider holds the high (outside) line as the saddle banks underfoot.
+  // Share the lean with the mount instead of rolling the torso twice.
+  const side=-direction
   const trunk=bones[0]
-  const bank=side*(1.12*lean-.12*raise+.025*Math.sin(t*9)*lean)
+  const bank=side*(1.12*lean-.12*raise+.025*Math.sin(t*9)*lean)+.72*roll
   trunk.makeRotationFromEuler(new Euler(.14*raise+.22*lean,side*(.4*raise-.36*lean),bank,'ZXY'))
-  const seat=v(-side*.396*lean,.614+.052*raise-.171*lean-.056*Math.sin(t*10)*Math.exp(-2*t),-.055+.054*lean)
+  const seat=v(-side*.26*lean,.614+.052*raise-.079*lean-.056*Math.sin(t*10)*Math.exp(-2*t),-.055+.054*lean)
   trunk.setPosition(diff(seat,pelvis.clone().applyMatrix4(trunk)))
   const head=bones[16].makeRotationFromEuler(new Euler(-.09*lean,.44*side*lean,-.43*bank,'ZXY'))
   head.setPosition(diff(neck,neck.clone().applyMatrix4(head))).premultiply(trunk)
   for(const {i,first,hip,knee,ankle,shoulder,elbow,hand,hook,wire} of limbs){
    const H=hip.clone().applyMatrix4(trunk)
-   const step=i===side?0:lean
+   const step=i===side?0:lean*.57
    const foot=bones[i<0?14:15].makeTranslation(-i*.49*step,-i*.025*step,-i*.23*step)
    const A=ankle.clone().applyMatrix4(foot)
    const K=bend(hip,knee,ankle,H,A,v(.54*i,.08,1))

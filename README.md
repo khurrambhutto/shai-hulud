@@ -21,7 +21,7 @@ The worm starts at rest. Accelerate to the speed you want, then release the key 
 
 Press **Q** to hook left or **E** to hook right. On a touchscreen, double-tap the steering arrow on that side. The rider raises a hook line, leans out and recovers as the worm carves a turn. The angle depends on entry speed, from 60° at low speed to 90° at full speed. Brake to cut the turn short.
 
-Chase and Rider cameras move in for the pull. Switch to Wide to see the full arc.
+The worm lifts its head and banks into the turn. The twist travels down its back as the rider stands up again. Chase pulls back as the worm rolls. Press **C** twice from Chase to see the mouth tilt head-on, or switch to Wide to see the full arc.
 
 ### Touch controls
 

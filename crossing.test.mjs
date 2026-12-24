@@ -38,4 +38,27 @@ for(let frame=0;frame<3600;frame++){
 assert.ok(minGap>.2,'saddle buried')
 assert.ok(worstBend<.32,'bend radius too small for hide')
 assert.ok(largestMove<.6&&largestRotation<.075,'camera discontinuity')
+
+// A bank drops the inside foot towards the dune. Dive at peak roll, then
+// brake through the next turn and check for folds in the neck as it unwinds.
+ride.reset()
+for(let frame=0;frame<1152;frame++){
+ const t=frame%288,side=frame%576<288?1:-1
+ ride.advance(1/60,{gas:true,hook:t===32?side:0,
+  dive:side>0&&t>142&&t<230,brake:side<0&&t>133&&t<202})
+ fillSpine(ride,spine)
+ for(let i=8;i<112;i+=4){
+  const a=Math.atan2(spine[i]-spine[i-4],spine[i+2]-spine[i-2])
+  const b=Math.atan2(spine[i+4]-spine[i],spine[i+6]-spine[i+2])
+  assert.ok(Math.cos(a-b)>Math.cos(.5/4.2),'neck folds back on itself')
+ }
+ const h=Math.atan2(spine[16]-spine[24],spine[18]-spine[26])
+ const pitch=Math.atan(.5*(spine[29]-spine[13]))
+ const bank=spine[23],foot=.35*Math.sign(bank)
+ const up=3*Math.cos(bank)-foot*Math.sin(bank)
+ const across=3*Math.sin(bank)+foot*Math.cos(bank)
+ const x=ride.x+spine[20]+across*Math.cos(h)+up*Math.sin(pitch)*Math.sin(h)
+ const z=ride.z+spine[22]-across*Math.sin(h)+up*Math.sin(pitch)*Math.cos(h)
+ assert.ok(spine[21]+up*Math.cos(pitch)>terrain(x,z),'inside foot buried')
+}
 console.log('Dune crossing passed', {minGap,worstBend,largestMove,largestRotation})

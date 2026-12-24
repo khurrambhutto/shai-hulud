@@ -9,10 +9,12 @@ assert.equal(r.speed,maxSpeed)
 const z=r.z
 run(1,{right:true})
 assert.ok(r.heading<0&&r.x<0&&r.z>z)
+assert.ok(r.bank<-.2&&r.bank>-.24)
 const sample=new Float32Array(4)
 r.sample(maxSpeed,sample,0)
 assert.ok(Math.hypot(sample[0]+r.x,sample[2]+r.z-z)<.01)
 run(60,{left:true})
+assert.ok(r.bank>.2&&r.bank<.24)
 assert.ok(r.distance>1100)
 for(let i=0;i<=55;i++){
  r.sample(i,sample,0)
