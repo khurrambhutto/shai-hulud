@@ -82,6 +82,12 @@ if(record){
  fs.writeFileSync(process.env.PREFIX+'.pcm',pcm)
 }else if(touch){
  const session=await page.context().newCDPSession(page)
+ // page.screenshot would undo the emulated rotation.
+ const shot=async name=>{
+  if(!process.env.SHOTS)return
+  const {data}=await session.send('Page.captureScreenshot',{format:'jpeg'})
+  fs.writeFileSync(process.env.SHOTS+name+'.jpg',Buffer.from(data,'base64'))
+ }
  const send=(type,...touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints})
  const point=async(key,id=1)=>{
   const r=await page.locator('[data-control='+key+']').boundingBox()
@@ -90,7 +96,8 @@ if(record){
  const portrait={width:Math.min(width,height),height:Math.max(width,height)}
  const landscape={width:portrait.height,height:portrait.width}
  async function rotate(size){
-  await page.setViewportSize(size)
+  // Unlike setViewportSize, this also works in full screen.
+  await session.send('Emulation.setDeviceMetricsOverride',{...size,deviceScaleFactor:2,mobile:true})
   if(size===portrait){
    await page.locator('#rotate').waitFor()
    assert.equal(await page.locator('canvas').isVisible(),false)
@@ -122,6 +129,8 @@ if(record){
   for(const other of rects.slice(0,i))
    assert(other.left>=r.right||other.right<=r.left||other.bottom<=r.top||other.top>=r.bottom)
  }
+ const full=()=>page.evaluate(()=>!!document.fullscreenElement)
+ assert.equal(await full(),false)
  const gas=await point('gas'),left=await point('left',2)
  await send('touchStart',gas,left)
  await page.waitForFunction(()=>Number(document.querySelector('#speed').textContent)>12&&document.querySelector('#heading').textContent!=='N 000°')
@@ -132,6 +141,7 @@ if(record){
  await send('touchEnd')
  await page.waitForFunction(()=>document.querySelector('#sound').dataset.status==='ready'&&window.peak()>.001)
  assert.equal(await page.locator('.held').count(),0)
+ await page.waitForFunction(()=>document.fullscreenElement)
  await shot('touch')
  await page.tap('#view')
  assert.equal(await page.innerText('#view'),'Rider')
@@ -152,7 +162,13 @@ if(record){
  assert.equal(await page.locator('#menu kbd').first().isVisible(),false)
  assert(await page.locator('#menu').evaluate(el=>el.scrollHeight<=el.clientHeight+1))
  await shot('touch-menu')
+ // Leaving full screen pauses the ride, and resuming fills the screen again.
  await page.tap('#resume')
+ await page.evaluate(()=>document.exitFullscreen())
+ await page.locator('#resume').waitFor()
+ assert.equal(await full(),false)
+ await page.tap('#resume')
+ await page.waitForFunction(()=>document.fullscreenElement)
  await send('touchStart',await point('brake'))
  await page.waitForFunction(()=>document.querySelector('#speed').textContent==='00')
  await send('touchCancel')
@@ -167,6 +183,10 @@ if(record){
  await page.tap('#pause')
  await page.tap('#reset')
  await page.waitForFunction(()=>document.querySelector('#state').textContent==='At rest')
+ await page.evaluate(()=>document.exitFullscreen())
+ await rotate(portrait)
+ await page.tap('#fill')
+ await page.waitForFunction(()=>document.fullscreenElement)
 }else{
  const kb=page.keyboard
  const until=async predicate=>page.waitForFunction(predicate)

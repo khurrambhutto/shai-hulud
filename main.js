@@ -14,6 +14,20 @@ const canvas=document.querySelector('canvas')
 const mobile=document.documentElement.classList.contains('touchscreen')
 const portrait=matchMedia('(orientation:portrait)')
 const blocked=()=>mobile&&portrait.matches
+// Laptops with a touchscreen keep their window. Phones and tablets play full screen.
+const handheld=mobile&&matchMedia('(pointer:coarse)').matches
+const page=document.documentElement
+// iPads can fill the screen, but swiping down leaves it, which would end a camera
+// drag. They have no orientation lock either, so its presence rules them out.
+const canFill=handheld&&document.fullscreenEnabled&&!!screen.orientation?.lock
+// Browsers only allow this on a finished tap, never on touch down.
+async function fillScreen(){
+ if(!canFill||document.fullscreenElement)return
+ try{
+  await page.requestFullscreen({navigationUI:'hide'})
+  await screen.orientation.lock('landscape')
+ }catch{} // Refused, or no orientation lock: keep playing as is
+}
 const renderer=new T.WebGLRenderer({canvas,antialias:!mobile,powerPreference:'high-performance'})
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(39,1,.05,390)
 const sun=new T.Vector3(-.86,.297,.421).normalize()
@@ -490,8 +504,15 @@ function begin(){
 buttons.forEach((b,i)=>b.onclick=()=>choose(i))
 $('#view').onclick=()=>choose((mode+1)%views.length)
 pause.onclick=()=>play(!playing)
-$('#resume').onclick=()=>play(true)
-$('#reset').onclick=reset
+$('#resume').onclick=()=>{fillScreen();play(true)}
+$('#reset').onclick=()=>{fillScreen();reset()}
+$('#fill').onclick=fillScreen
+$('#fill').hidden=!canFill
+// iPhones and iPads get full screen from the Home Screen. Only they define standalone.
+$('#install').hidden=canFill||!handheld||navigator.standalone!==false
+document.addEventListener('fullscreenchange',()=>{
+ if(!document.fullscreenElement&&playing&&started)play(false)
+})
 $('#help').onclick=()=>play(false)
 window.addEventListener('keydown',e=>{
  if(blocked()||e.altKey||e.ctrlKey||e.metaKey)return
@@ -546,7 +567,12 @@ for(const b of controls){
  b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>hold(e.pointerId,null)
 }
 // Some mobile browsers only grant audio playback on touch release.
-$('.touch').addEventListener('touchend',()=>{if(playing&&started&&!blocked())sound.unlock()},{passive:true})
+$('.touch').addEventListener('touchend',e=>{
+ if(!playing||!started||blocked())return
+ sound.unlock()
+ // Wait for the last finger, since the resize could cancel a held control.
+ if(!e.touches.length)fillScreen()
+},{passive:true})
 const magnify=factor=>{zoom=T.MathUtils.clamp(zoom*factor,.76,1.7);dirty=true}
 canvas.onpointerdown=e=>{
  if(!playing||blocked()||pointers.size>=2)return

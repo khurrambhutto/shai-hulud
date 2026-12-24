@@ -27,6 +27,8 @@ The worm lifts its head and banks into the turn. The twist travels down its back
 
 Play in landscape. Turning your device upright pauses the ride. Turn it sideways and tap **Resume** to continue.
 
+On Android, the game fills the screen when you first lift your thumbs off the controls. You can also tap **Play full screen** while the device is upright to turn the game sideways without rotating it first. Leaving full screen pauses the ride, and **Resume** fills the screen again. On iPhone and iPad, tap Share, then **Add to Home Screen**, and open the game from there.
+
 - **Left thumb** — Steer with the arrows. Slide between them to change direction.
 - **Right thumb** — Hold **Go** to accelerate, release to cruise, or hold **Brake** to stop. Hold **Jump** to stay high. Slide from **Dive** to **Jump** for extra lift.
 - **Camera** — Drag on the desert to look around, pinch to zoom, or tap the camera button to cycle views.

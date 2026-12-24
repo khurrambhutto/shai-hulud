@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Dune Crossing</title>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>Dune Crossing</title>
 <script>
 if(navigator.maxTouchPoints>0||matchMedia('(any-pointer:coarse)').matches)
  document.documentElement.classList.add('touchscreen')
@@ -103,6 +103,8 @@ small,#heading,#distance{font-size:11px;font-weight:600;letter-spacing:.13em;tex
  #rotate small{letter-spacing:.3em;color:#ffda9c}
  #rotate h1{font-size:clamp(22px,6vw,34px)}
  #rotate p{margin:0;font-size:15px;color:#f5dcb7}
+ #rotate #install{max-width:300px;font-size:13px;line-height:1.5}
+ #fill{min-height:44px;padding:11px 26px;color:#32241c;background:#fff2da}
 }
 /* Loading screen: a worm travels under the sand towards a thumper while the
    game decodes and compiles. Every animation uses transform or opacity, so the
@@ -241,6 +243,8 @@ window.splashScreen=(()=>{
 <small>Dune Crossing</small>
 <svg aria-hidden="true" viewBox="0 0 84 84"><g transform="rotate(-35 42 42)"><rect x="14" y="27" width="56" height="30" rx="5"/><path d="M63 38v8"/></g><path d="M13 37A29 29 0 0 1 43 12l-7-6m7 6-7 7M71 47a29 29 0 0 1-30 25l7 6m-7-6 7-7"/></svg>
 <h1>Rotate your device</h1><p>Turn sideways to ride.</p>
+<button id="fill" hidden>Play full screen</button>
+<p id="install" hidden>For full screen, tap Share, then Add to Home Screen.</p>
 </aside>
 <main><canvas aria-label="Sandworm ride"></canvas>
 <header><strong>DUNE CROSSING</strong>
