@@ -4,11 +4,11 @@ Ride a giant sandworm across a sea of dunes. Dive beneath a ridge, then release 
 
 [![A rider standing on a sandworm as it bursts through a sunlit dune](docs/crossing.jpg)][demo]
 
-**[Watch the 11-second gameplay demo with sound][demo]** · [Download the offline game](https://github.com/khurrambhutto/shai-hulud/raw/refs/heads/main/index.html)
+**[Watch the 11-second gameplay demo with sound][demo]** · [Offline game](index.html) · [Download video](https://raw.githubusercontent.com/khurrambhutto/shai-hulud/main/crossing.mp4)
 
-[demo]: https://raw.githubusercontent.com/khurrambhutto/shai-hulud/main/crossing.mp4
+[demo]: https://cdn.jsdelivr.net/gh/khurrambhutto/shai-hulud@99b831c/crossing.mp4
 
-Open the downloaded `index.html` in a WebGL 2 browser with hardware acceleration. The game includes the models, audio and Three.js. Press **W** or hold **Go** to start riding.
+On GitHub, open [index.html](index.html) and select **Download raw file**. Open the saved file in a WebGL 2 browser with hardware acceleration. The game includes the models, audio and Three.js. Press **W** or hold **Go** to start riding.
 
 ## Riding
 
