@@ -9,6 +9,9 @@ import {unpack} from './pack.mjs'
 import {vertexNormals} from './normals.js'
 import * as T from 'three'
 import { createSplash } from './splash.js'
+import {createFoes} from './foes.js'
+import {createHud} from './hud.js'
+import {Mission,Progress} from './missions.mjs'
 
 const canvas=document.querySelector('canvas')
 const mobile=document.documentElement.classList.contains('touchscreen')
@@ -257,9 +260,11 @@ void main(){
 
 const segmentsOfWorm=[]
 let wormData
+// Decoded once, for the player's worm and the rival.
+const worm=()=>wormData??=unpack(decode(MODELS.worm),new Int16Array(MODELS.wormLength),3)
 function addWorm(rows,cols,count,type,offset){
  add(()=>{
-  wormData??=unpack(decode(MODELS.worm),new Int16Array(MODELS.wormLength),3)
+  const wormData=worm()
   const g=new T.BufferGeometry(),size=rows*cols*count
   const xyz=new Float32Array(size*3),idx=new (size>65535?Uint32Array:Uint16Array)((rows-1)*cols*count*6)
   for(let i=0;i<xyz.length;i++)xyz[i]=wormData[offset+i]/(i%3===2?560:6500)
@@ -452,9 +457,11 @@ add(buildRider,common+`
 renderer.setRenderTarget(null)
 const updateSplash=createSplash(scene,field,renderer,mobile)
 updateSplash.uniforms.sun.value=sun
+const foes=createFoes(scene,{uniforms,common,shade,mobile,worm})
 renderer.compile(scene,cam)
 bake()
 for(const build of pending)build()
+foes.prepare()
 const ride=new Ride(terrain)
 const $=selector=>document.querySelector(selector)
 const pause=$('#pause'),buttons=[...document.querySelectorAll('nav button')]
@@ -462,6 +469,10 @@ const cameraRig=new RideCamera()
 const sound=gameSound()
 let mode=0,orbit=0,zoom=1,playing=true,last=performance.now(),dirty=true
 let started=false
+// level is null in a free ride. Restarting builds a new mission.
+let level=null,mission=null,menu=true,jolt=0
+const progress=new Progress(()=>localStorage)
+const calm=matchMedia('(prefers-reduced-motion:reduce)')
 const pointers=new Map()
 const controls=[...document.querySelectorAll('[data-control]')]
 // Latch a short key or finger tap until at least one simulation update.
@@ -494,8 +505,44 @@ function play(active){
  pause.querySelector('path').setAttribute('d',playing?'M2 1h3v12H2zm7 0h3v12H9z':'M2 1L13 7L2 13Z')
 }
 function reset(){
- sound.reset();ride.reset();choose(0);play(true);started=false
+ sound.reset();ride.reset();choose(0);started=false;menu=false;jolt=0
+ mission=level===null?null:new Mission(level,{terrain})
+ foes.reset();hud.ride(mission);play(true)
  document.body.classList.remove('riding')
+}
+function enter(next){
+ if(next!==null&&progress.status(next)!=='open')return
+ level=next;reset()
+}
+// Freeze the ride behind a full menu, where P and Escape do nothing.
+function leave(){
+ play(false);menu=true
+ document.body.classList.remove('paused')
+}
+function title(){
+ const from=level
+ sound.reset();ride.reset();choose(0);leave()
+ mission=level=null;started=false
+ foes.reset();hud.ride(null);hud.title(from??0)
+}
+const hud=createHud({progress,start:enter,restart(){fillScreen();reset()},title})
+// Sound and screen effects for what just happened in the mission, by event
+// type. The level's stage in foes.js adds sand and debris.
+const cues={
+ rise:['dive',.5,.8],score:['impact',1,.72],miss:['call',.6,.7],hurt:['impact',1.1,.55],
+ won:['call',.9,1],lost:['dive',1,.6],
+ arrive:['launch',.45,1.35],swoop:['launch',.6,1.15],fire:['launch',.75,1.7],blast:['impact',1.05,.82],crash:['impact',.9,.62],
+ rear:['call',1,.62],ridge:['dive',.6,.6],turn:['call',.55,.8],slam:['impact',1,.5],throe:['impact',.7,.6],fall:['impact',1.1,.45]
+}
+function react(event){
+ const {type}=event
+ foes.event(mission,event)
+ if(cues[type])sound.shot(...cues[type])
+ // Save at once, in case the player leaves before the results appear.
+ if(type==='won')progress.record(mission)
+ if(type==='score')jolt=.7
+ if(type==='hurt')jolt=1
+ if(type==='score'||type==='miss'||type==='hurt')hud.flash(type)
 }
 function begin(){
  sound.unlock()
@@ -503,7 +550,7 @@ function begin(){
 }
 buttons.forEach((b,i)=>b.onclick=()=>choose(i))
 $('#view').onclick=()=>choose((mode+1)%views.length)
-pause.onclick=()=>play(!playing)
+pause.onclick=()=>{if(!menu)play(!playing)}
 $('#resume').onclick=()=>{fillScreen();play(true)}
 $('#reset').onclick=()=>{fillScreen();reset()}
 $('#fill').onclick=fillScreen
@@ -511,7 +558,7 @@ $('#fill').hidden=!canFill
 // iPhones and iPads get full screen from the Home Screen. Only they define standalone.
 $('#install').hidden=canFill||!handheld||navigator.standalone!==false
 document.addEventListener('fullscreenchange',()=>{
- if(!document.fullscreenElement&&playing&&started)play(false)
+ if(!document.fullscreenElement&&playing&&(started||mission))play(false)
 })
 $('#help').onclick=()=>play(false)
 window.addEventListener('keydown',e=>{
@@ -528,14 +575,15 @@ window.addEventListener('keydown',e=>{
   if(!e.repeat)taps.add(bindings[e.code])
   pressed.add(e.code);begin()
  }else if(!e.repeat){
-  if(e.code==='KeyP'||e.code==='Escape')play(!playing)
-  if(e.code==='KeyC')choose((mode+1)%views.length)
-  if(e.code==='KeyR')reset()
+  if((e.code==='KeyP'||e.code==='Escape')&&!menu)play(!playing)
+  if(e.code==='KeyC'&&!menu)choose((mode+1)%views.length)
+  // Restart from the results too, but not from the title.
+  if(e.code==='KeyR'&&!document.body.classList.contains('titled'))reset()
  }
 })
 window.addEventListener('keyup',e=>pressed.delete(e.code))
-window.addEventListener('blur',()=>{if(playing&&(started||document.querySelector("#sound").dataset.status))play(false)})
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing&&(started||document.querySelector("#sound").dataset.status))play(false)})
+window.addEventListener('blur',()=>{if(playing&&(started||mission||document.querySelector("#sound").dataset.status))play(false)})
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing&&(started||mission||document.querySelector("#sound").dataset.status))play(false)})
 function hold(id,button){
  const action=button?.dataset.control
  if(touches.get(id)===action)return
@@ -597,10 +645,11 @@ function resize(){
  const budget=mobile?Math.sqrt(800000/(canvas.clientWidth*canvas.clientHeight)):Infinity
  renderer.setPixelRatio(Math.min(devicePixelRatio,1.5,1920/canvas.clientWidth,budget))
  renderer.setSize(canvas.clientWidth,canvas.clientHeight,false)
+ hud.resize(canvas.clientWidth,canvas.clientHeight)
 }
 if(mobile)portrait.addEventListener('change',()=>{
  if(blocked()){
-  if(playing&&started)play(false)
+  if(playing&&(started||mission))play(false)
   else clearInput()
  }else{
   last=performance.now()
@@ -633,8 +682,14 @@ function draw(dt){
  light.lookAt(target);light.updateMatrixWorld()
  uniforms.lightVP.value.multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse)
  cameraRig.update(cam,ride,profile,mode,orbit,zoom,dt)
+ const targets=foes.update(mission,ride,playing?dt:0)
+ if(jolt>.01&&!calm.matches){
+  // Only ever upwards, since the camera already keeps close to the sand.
+  cam.position.y+=.22*jolt*(1+Math.sin(ride.time*43));cam.rotateZ(.012*jolt*Math.sin(ride.time*37))
+ }
  renderer.setRenderTarget(depth);renderer.render(casters,light)
  renderer.setRenderTarget(null);renderer.render(scene,cam)
+ if(mission)hud.update(mission,targets,cam)
  const speed=Math.round(ride.speed*3.6)
  show('speed',String(speed).padStart(2,'0'))
  show('meter','scaleX('+ride.speed/maxSpeed+')')
@@ -644,16 +699,33 @@ function draw(dt){
  show('dial','rotate('+ride.heading+'rad)')
  show('state',ride.hook.side?(ride.hook.side>0?'Hook left':'Hook right'):ride.lift<-.34?'Diving':ride.impact>.25?'Landing':ride.airborne?'Airborne':ride.lift>.34?'Breaching':speed?'Riding':'At rest')
 }
+// Nothing can be drawn until the browser restores a lost context.
+let lost=false
+canvas.addEventListener('webglcontextlost',()=>{lost=true;if(!menu&&playing)play(false)})
+canvas.addEventListener('webglcontextrestored',()=>{lost=false;dirty=true})
 let loading=true
 renderer.setAnimationLoop(now=>{
  // Lift the loading screen once the first frame has been drawn
- if(loading){loading=false;requestAnimationFrame(()=>window.splashScreen?.done())}
- if(blocked())return
+ if(loading){
+  foes.warm(ride,()=>draw(0));renderer.getContext().finish()
+  loading=false;requestAnimationFrame(()=>window.splashScreen?.done())
+ }
+ if(blocked()||lost)return
  const dt=Math.max(0,Math.min(.08,(now-last)/1000));last=now
  if(playing&&dt>0){
-  ride.advance(dt,input())
+  if(mission){
+   mission.advance(dt,ride,input())
+   for(const event of mission.drain())react(event)
+   jolt*=Math.exp(-5*dt)
+   if(mission.done){
+    leave();hud.results(mission)
+   }
+  }else ride.advance(dt,input())
   sound.update(ride,mode)
   if(!pointers.size&&ride.speed>0)orbit=T.MathUtils.damp(orbit,0,3.6,dt)
  }
  if(dirty||playing){dirty=false;draw(dt);sound.warm()}
 })
+title()
+// The browser tests define this before the page loads. Nothing else does.
+window.duneTest?.({ride,get mission(){return mission}})

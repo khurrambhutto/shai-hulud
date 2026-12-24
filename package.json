@@ -4,7 +4,7 @@
   "description": "",
   "main": "main.js",
   "scripts": {
-    "test": "node pack.test.mjs && node ride.test.mjs && node hook.test.mjs && node crossing.test.mjs && npm run build && bash check.sh && WIDTH=390 HEIGHT=844 bash check.sh --touch",
+    "test": "node pack.test.mjs && node ride.test.mjs && node hook.test.mjs && node crossing.test.mjs && node missions.test.mjs && node enemies.test.mjs && npm run build && bash check.sh && WIDTH=390 HEIGHT=844 bash check.sh --touch",
     "build": "node build.mjs"
   },
   "keywords": [],

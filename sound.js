@@ -212,6 +212,7 @@ export function gameSound(){
  return {
   unlock,toggle,warm,
   update:(ride,mode)=>mix?.update(ride,mode),
+  shot:(...args)=>mix?.shot(...args),
   reset:()=>mix?.reset(),
   pause(active){
    paused=active
