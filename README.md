@@ -4,11 +4,14 @@ Ride a giant sandworm across a sea of dunes. Dive beneath a ridge, then release 
 
 [![Gameplay screenshot of a rider steering the sandworm through a dune with sand spraying behind them](docs/gameplay.png)][demo]
 
-**[Watch 11 seconds of gameplay with sound][demo]** · [Offline game](index.html) · [Download video](https://raw.githubusercontent.com/khurrambhutto/shai-hulud/main/crossing.mp4)
+**[Play in your browser][play]** · [Watch the demo with sound][demo] · [Offline game](index.html) · [Download video](https://raw.githubusercontent.com/khurrambhutto/shai-hulud/main/crossing.mp4)
 
+[play]: https://shai-hulud-1rj.pages.dev/
 [demo]: https://cdn.jsdelivr.net/gh/khurrambhutto/shai-hulud@99b831c/crossing.mp4
 
-On GitHub, open [index.html](index.html) and select **Download raw file**. Open the saved file in a WebGL 2 browser with hardware acceleration. The game includes the models, audio and Three.js. Press **W** or hold **Go** to start riding.
+Press **W** or hold **Go** to start riding. Use a WebGL 2 browser with hardware acceleration.
+
+To play offline, open [index.html](index.html) on GitHub and select **Download raw file**. Open the saved file in your browser. The game includes the models, audio and Three.js.
 
 ## Riding
 
@@ -47,6 +50,7 @@ The lighting and rider pose also draw on published *Dune: Part Two* images of [t
 
 ## Development
 
+- Cloudflare Pages rebuilds the [live game][play] on pushes to `main`. It runs `npm run build && mkdir -p dist && cp index.html dist/` and publishes only `dist/`.
 - Run `npm ci` and `npm run build` to rebuild the standalone page. The two packed geometry files are included.
 - Run `npm test` for movement and browser tests. The browser harness uses Playwright Chromium and Linux GPU acceleration. Set `CHROME` to override the browser executable.
 - Run `bash record.sh` to capture a scripted keyboard ride to [crossing.mp4](crossing.mp4) with FFmpeg. It replaces the previous recording.
