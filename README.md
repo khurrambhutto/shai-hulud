@@ -2,9 +2,9 @@
 
 Ride a giant sandworm across a sea of dunes. Dive beneath a ridge, then release to launch into the air.
 
-[![Dune Crossing cover art showing a rider steering a giant sandworm across the dunes at sunset](docs/cover.png)][demo]
+[![Gameplay screenshot of a rider steering the sandworm through a dune with sand spraying behind them](docs/gameplay.png)][demo]
 
-*Cover art* · **[Watch 11 seconds of gameplay with sound][demo]** · [Offline game](index.html) · [Download video](https://raw.githubusercontent.com/khurrambhutto/shai-hulud/main/crossing.mp4)
+**[Watch 11 seconds of gameplay with sound][demo]** · [Offline game](index.html) · [Download video](https://raw.githubusercontent.com/khurrambhutto/shai-hulud/main/crossing.mp4)
 
 [demo]: https://cdn.jsdelivr.net/gh/khurrambhutto/shai-hulud@99b831c/crossing.mp4
 
