@@ -1,0 +1,19 @@
+{
+  "name": "dune",
+  "version": "1.0.0",
+  "description": "",
+  "main": "main.js",
+  "scripts": {
+    "test": "node ride.test.mjs && node crossing.test.mjs && npm run build && bash check.sh && WIDTH=390 HEIGHT=844 bash check.sh --touch",
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.1",
+    "three": "^0.180.0"
+  }
+}
