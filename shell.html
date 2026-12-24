@@ -115,7 +115,7 @@ small,#heading,#distance{font-size:11px;font-weight:600;letter-spacing:.13em;tex
 <nav aria-label="Camera"><button aria-pressed="true">Chase</button><button>Rider</button><button>Front</button><button>Wide</button><button>Profile</button></nav>
 <button id="view" title="Switch camera"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12H2V7a1 1 0 0 1 1-1Z"/><circle cx="12" cy="12" r="4"/></svg><span>Chase</span></button><button id="sound" class="round" aria-label="Mute sound (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="waves" d="M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><path class="cross" d="m16 9 6 6m-6 0 6-6"/></svg></button><button id="help" class="round" aria-label="Controls" title="Controls">?</button><button class="round" id="pause" aria-label="Pause"><svg viewBox="0 0 14 14"><path d="M2 1h3v12H2zm7 0h3v12H9z"/></svg></button></header>
 <footer><div><b id="speed">00</b><small>km/h</small><div class="track"><i id="meter"></i></div><small id="state">At rest</small></div>
-<div class="hints"><span><kbd>W</kbd>Accelerate</span><span><kbd>A</kbd><kbd>D</kbd>Steer</span><span><kbd>S</kbd>Brake</span><span><kbd>Space</kbd>Jump</span><span><kbd>Shift</kbd>Dive</span></div>
+<div class="hints"><span><kbd>W</kbd>Accelerate</span><span><kbd>A</kbd><kbd>D</kbd>Steer</span><span><kbd>Q</kbd><kbd>E</kbd>Hook turn</span><span><kbd>S</kbd>Brake</span><span><kbd>Space</kbd>Jump</span><span><kbd>Shift</kbd>Dive</span></div>
 <div class="compass"><svg id="dial" viewBox="-20 -20 40 40"><circle r="18" fill="none" stroke="currentColor" opacity=".55"/><path d="M0 -14 5 3 0 0 -5 3Z"/><path opacity=".55" d="M0 14 5 3 0 0 -5 3Z"/></svg><span id="heading">N 000°</span><span id="distance">0 m</span></div></footer>
 <div class="touch">
 <div class="steer">
@@ -130,8 +130,8 @@ small,#heading,#distance{font-size:11px;font-weight:600;letter-spacing:.13em;tex
 </div>
 </div>
 <section id="menu"><small>Dune Crossing</small><h1>Ride paused</h1><div class="hints">
-<span><kbd>W</kbd>Accelerate</span><span><kbd>A</kbd><kbd>D</kbd>Steer</span><span><kbd>S</kbd>Brake</span><span><kbd>Space</kbd>Jump</span><span><kbd>Shift</kbd>Dive</span><span><kbd>C</kbd>Camera</span><span><kbd>R</kbd>Reset</span><span><kbd>P</kbd>Pause</span><span><kbd>M</kbd>Mute</span><span>Drag to look around</span></div>
-<p class="touch-tips">Steer with the arrows. Hold Go to speed up, then release to cruise.<br>Slide from Dive to Jump for extra lift.<br>Drag to look around. Pinch to zoom. Tap the camera to switch views.</p>
+<span><kbd>W</kbd>Accelerate</span><span><kbd>A</kbd><kbd>D</kbd>Steer</span><span><kbd>Q</kbd><kbd>E</kbd>Hook turn</span><span><kbd>S</kbd>Brake</span><span><kbd>Space</kbd>Jump</span><span><kbd>Shift</kbd>Dive</span><span><kbd>C</kbd>Camera</span><span><kbd>R</kbd>Reset</span><span><kbd>P</kbd>Pause</span><span><kbd>M</kbd>Mute</span><span>Drag to look around</span></div>
+<p class="touch-tips">Hold Go to ride. Release to cruise. Slide from Dive to Jump for extra lift.<br>Steer with the arrows. Double-tap an arrow for a hook turn.<br>Drag to look around. Pinch to zoom. Tap the camera to change views.</p>
 <div class="tips">Hold Jump to stay high. Release Dive and jump for extra lift.</div><div class="mix">
 <label for="music">Music<output id="musicValue" for="music">70%</output><input type="range" min="0" max="100" value="70" id="music"></label>
 <label for="effects">Effects<output id="effectsValue" for="effects">85%</output><input type="range" min="0" max="100" value="85" id="effects"></label>

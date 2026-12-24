@@ -1,8 +1,12 @@
+import {riderRig} from './rider-rig.js'
 import {gameSound} from './sound.js'
 import {fillSpine} from './spine.mjs'
 import {RideCamera,views} from './camera.js'
 import {Ride,maxSpeed} from './ride.mjs'
-import {terrain,field} from './desert.js'
+import {terrain,field,relief,bake} from './desert.js'
+import {decode} from './bytes.js'
+import {unpack} from './pack.mjs'
+import {vertexNormals} from './normals.js'
 import * as T from 'three'
 import { createSplash } from './splash.js'
 
@@ -22,7 +26,6 @@ const light=new T.OrthographicCamera(-20,20,20,-20,1,100)
 light.position.copy(sun).multiplyScalar(50).add(new T.Vector3(0,0,-13))
 light.lookAt(0,0,-13)
 light.updateMatrixWorld()
-const ride=new Ride(terrain)
 const profile=new Float32Array(112*4)
 const uniforms={
  field:{value:field},origin:{value:new T.Vector2()},turn:{value:0},impact:{value:0},lift:{value:0},clock:{value:0},heights:{value:profile},sun:{value:sun},
@@ -30,14 +33,35 @@ const uniforms={
  lightVP:{value:new T.Matrix4().multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse)}
 }
 const casters=new T.Scene()
-function add(g,vertexShader,fragmentShader,casts=false){
- const mesh=new T.Mesh(g,new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,side:T.DoubleSide}))
- mesh.frustumCulled=false;scene.add(mesh)
- if(casts){
-  const shadow=new T.Mesh(g,new T.ShaderMaterial({uniforms,vertexShader,fragmentShader:'void main(){gl_FragColor=vec4(1.);}',side:T.DoubleSide,colorWrite:false}))
-  shadow.frustumCulled=false;casters.add(shadow)
+// Nothing in either scene has a transform of its own.
+scene.matrixWorldAutoUpdate=casters.matrixWorldAutoUpdate=false
+// Every material starts compiling here. The geometry is built afterwards, while
+// the graphics driver works in the background.
+const pending=[]
+function add(build,vertexShader,fragmentShader,casts=false,order=0){
+ const passes=[[scene,new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,side:T.DoubleSide})]]
+ if(casts)passes.push([casters,new T.ShaderMaterial({uniforms,vertexShader,fragmentShader:'void main(){gl_FragColor=vec4(1.);}',side:T.DoubleSide,colorWrite:false})])
+ for(const [parent,material] of passes){
+  renderer.setRenderTarget(parent===casters?depth:null)
+  renderer.compile(new T.Mesh(new T.BufferGeometry(),material),cam,parent)
  }
- return mesh
+ pending.push(()=>{
+  // A list of geometries shares the materials. Each piece has its own bounds.
+  const g=build(),pieces=Array.isArray(g)?g:[g]
+  for(const [parent,material] of passes)for(const piece of pieces){
+   const mesh=new T.Mesh(piece,material)
+   mesh.renderOrder=order
+   mesh.frustumCulled=pieces.length>1;parent.add(mesh)
+  }
+ })
+}
+// Share the vertices of a mesh between pieces that can be culled separately.
+function slice(g,index){
+ const piece=new T.BufferGeometry()
+ for(const name in g.attributes)piece.setAttribute(name,g.attributes[name])
+ piece.setIndex(new T.BufferAttribute(index,1))
+ piece.boundingSphere=new T.Sphere()
+ return piece
 }
 const common=`
 uniform float clock,turn,impact,lift;
@@ -95,6 +119,7 @@ float visibility(vec3 n){
  vec3 q=(lightVP*vec4(p+n*.026,1.)).xyz*.5+.5;
  vec2 edge=abs(q.xy-.5);
  float w=1.-smoothstep(.46,.498,max(edge.x,edge.y));
+ if(w<=0.)return 1.;
  q.z-=.00026;
  float lit=0.;
  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)lit+=texture(occlusion,q+vec3(float(i),float(j),0.)*.00069);
@@ -102,21 +127,42 @@ float visibility(vec3 n){
 }
 `
 const project='gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);'
-add(new T.SphereGeometry(295,48,32),common+`void main(){p=position+cameraPosition;${project}}`,common+`void main(){
+add(()=>new T.SphereGeometry(295,48,32),common+`void main(){p=position+cameraPosition;${project}}`,common+`void main(){
  vec3 d=normalize(p-cameraPosition);
  vec2 u=d.xz/max(.035,d.y)*vec2(1.8,5.);
  float wisps=noise(u)*.5+noise(u*2.1)*.3+noise(u*5.)*.2;
  gl_FragColor=vec4(sky(d)+smoothstep(.45,.85,wisps)*smoothstep(.01,.24,d.y)*.024,1.);
-}`)
+}`,false,1) // Last, to shade only the sky that shows.
 
 // Dense mesh nearby and progressively larger cells towards the horizon.
-const segments=mobile?240:400
-const ground=new T.PlaneGeometry(2,2,segments,segments)
-ground.rotateX(-Math.PI/2)
-const pos=ground.attributes.position
-const spread=u=>u*(38+165*u**4)
-for(let i=0;i<pos.count;i++)pos.setXYZ(i,spread(pos.getX(i)),0,spread(pos.getZ(i)))
-add(ground,common+`
+// Tiles behind or beside the camera skip the vertex shader altogether.
+function buildGround(){
+ const segments=mobile?240:400,tile=segments/8,cols=segments+1
+ const line=Float32Array.from({length:cols},(_,i)=>{
+  const u=Math.fround(i*2/segments-1)
+  return u*(38+165*u**4)
+ })
+ const xyz=new Float32Array(cols*cols*3)
+ for(let i=0,z=0;z<cols;z++)for(let x=0;x<cols;x++,i+=3){xyz[i]=line[x];xyz[i+2]=line[z]}
+ const ground=new T.BufferGeometry(),tiles=[]
+ ground.setAttribute('position',new T.BufferAttribute(xyz,3))
+ for(let z=0;z<segments;z+=tile)for(let x=0;x<segments;x+=tile){
+  const index=new (cols*cols>65535?Uint32Array:Uint16Array)(tile*tile*6)
+  for(let k=0,j=z;j<z+tile;j++)for(let i=x;i<x+tile;i++){
+   const a=j*cols+i,b=a+cols
+   index[k++]=a;index[k++]=b;index[k++]=a+1;index[k++]=b;index[k++]=b+1;index[k++]=a+1
+  }
+  const piece=slice(ground,index)
+  // Dune heights plus the raised horizon, bow wave and trench.
+  piece.boundingSphere.setFromPoints([
+   new T.Vector3(line[x],relief[0]-1,line[z]),
+   new T.Vector3(line[x+tile],relief[1]+16,line[z+tile])
+  ])
+  tiles.push(piece)
+ }
+ return tiles
+}
+add(buildGround,common+`
 varying float lightMask;
 void main(){
  p=position;
@@ -125,7 +171,7 @@ void main(){
  p.y=terrain.r;lightMask=terrain.a;
  // Distant tiers are outside the playable near field and fade into the dust.
  float farField=smoothstep(78.,179.,length(p.xz));
- p.y+=farField*(4.+7.*noise(q*.017)+3.*noise(q*.042));
+ if(farField>0.)p.y+=farField*(4.+7.*noise(q*.017)+3.*noise(q*.042));
  v=normalize(vec3(terrain.g,1.,terrain.b));
  if(dot(p.xz,p.xz)<1800.){
  vec2 w=wake(p.xz);
@@ -160,39 +206,62 @@ void main(){
  float textureStrength=(1.-.92*lee)*(1.-.82*pavement);
  vec3 n=normalize(v+vec3(.163,0.,.032)*ripples*textureStrength);
  vec2 w=wake(p.xz);
- vec2 bow=vec2(w.x,-w.y+1.28);
- float slope=length(bow)-3.06+.29*noise(q*2.);
+ float speckle=noise(q*2.);
  float maskBow=(1.-smoothstep(.2,3.2,level(0.)-p.y))*smoothstep(-1.5,.1,-w.y);
- n.xz+=bearing(0.)*normalize(bow+.001)*maskBow*exp(-slope*slope*1.62)*slope*1.7;
+ if(maskBow>0.){
+  vec2 bow=vec2(w.x,-w.y+1.28);
+  float slope=length(bow)-3.06+.29*speckle;
+  n.xz+=bearing(0.)*normalize(bow+.001)*maskBow*exp(-slope*slope*1.62)*slope*1.7;
+ }
  n=normalize(n);
  float light=dot(n,sun);
- float mask=lightMask*visibility(n);
+ // Below -.1 every term using the mask is zero.
+ float mask=lightMask>0.&&light>-.1?lightMask*visibility(n):0.;
  float contact=smoothstep(-.75,.3,w.y)*(1.-smoothstep(2.1,4.5,length(vec2(w.x,level(w.y)-p.y))));
  vec3 base=mix(vec3(.208,.164,.143),vec3(.276,.221,.183),patchiness);
  vec3 c=base+vec3(.84,.666,.436)*pow(max(.0,light),.59)*mask;
  c=mix(c,c*vec3(.9,1.,1.16),pavement*.76);
  float grazing=pow(1.-clamp(dot(n,normalize(cameraPosition-p)),0.,1.),4.);
  c+=vec3(.175,.125,.069)*grazing*mask*smoothstep(-.1,.48,light);
- c+=.018*noise(q*2.)+.013*ripples*textureStrength;
+ c+=.018*speckle+.013*ripples*textureStrength;
  c*=1.-.5*contact;
  c+=.029*(grit-.5)+.086*step(.997,grit)*max(light,0.)*mask;
  gl_FragColor=vec4(haze(c),1.);
 }`)
 
-const decode=data=>Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer
-function addWorm(){
- const raw=new Int16Array(decode('WORM_BYTES'))
- let offset=0
- function part(rows,cols,count,type){
-  const g=new T.BufferGeometry(),idx=[],size=rows*cols*count
-  const xyz=Float32Array.from(raw.subarray(offset,offset+size*3),(n,i)=>n/(i%3===2?560:6500));offset+=size*3
-  for(let i=0;i<size;i++){
+const segmentsOfWorm=[]
+let wormData
+function addWorm(rows,cols,count,type,offset){
+ add(()=>{
+  wormData??=unpack(decode(MODELS.worm),new Int16Array(MODELS.wormLength),3)
+  const g=new T.BufferGeometry(),size=rows*cols*count
+  const xyz=new Float32Array(size*3),idx=new (size>65535?Uint32Array:Uint16Array)((rows-1)*cols*count*6)
+  for(let i=0;i<xyz.length;i++)xyz[i]=wormData[offset+i]/(i%3===2?560:6500)
+  for(let i=0,k=0;i<size;i++){
    if(Math.floor(i/cols)%rows===rows-1)continue
-   let j=(i+1)%cols?i+1:i+1-cols
-   idx.push(i,j,i+cols,j,j+cols,i+cols)
+   const j=(i+1)%cols?i+1:i+1-cols
+   idx[k++]=i;idx[k++]=j;idx[k++]=i+cols;idx[k++]=j;idx[k++]=j+cols;idx[k++]=i+cols
   }
-  g.setAttribute('position',new T.BufferAttribute(xyz,3));g.setIndex(idx);g.computeVertexNormals()
-  add(g,common+`
+  g.setAttribute('position',new T.BufferAttribute(xyz,3))
+  g.setAttribute('normal',new T.BufferAttribute(vertexNormals(xyz,idx),3))
+  g.setIndex(new T.BufferAttribute(idx,1))
+  let pieces=g
+  if(type===0){
+   // Cut the body into short tubes. boundWorm() moves their bounds every frame.
+   const bands=5,band=(rows-1)/bands
+   pieces=Array.from({length:bands},(_,b)=>{
+    const piece=slice(g,idx.slice(b*band*cols*6,(b+1)*band*cols*6))
+    let from=Infinity,to=-Infinity,radius=0
+    for(let i=b*band*cols*3;i<((b+1)*band+1)*cols*3;i+=3){
+     from=Math.min(from,xyz[i+2]);to=Math.max(to,xyz[i+2])
+     radius=Math.max(radius,Math.hypot(xyz[i],xyz[i+1]))
+    }
+    segmentsOfWorm.push({sphere:piece.boundingSphere,from,to,radius})
+    return piece
+   })
+  }
+  return pieces
+ },common+`
   varying vec3 local;
   void main(){
    local=position;
@@ -219,8 +288,8 @@ function addWorm(){
    float scale=noise(uv*vec2(8.,18.)+mottling*.55);
    vec3 grain=vec3(noise(uv*32.),noise(uv*71.),fine)-.5;
    n=normalize(n+.48*grain);
-   float vis=visibility(n);
-   float light=max(0.,dot(n,sun))*vis;
+   float facing=dot(n,sun);
+   float light=facing>0.?facing*visibility(n):0.;
    vec3 c=mix(vec3(.239,.181,.136),vec3(.668,.553,.427),smoothstep(.1,.9,mottling));
    c*=mix(1.,.64+.36*fold,smoothstep(.0,1.2,local.z));
    c*=.46+.16*n.y+.84*light+.09*max(0.,dot(n,vec3(.73,.45,.5)));
@@ -234,23 +303,47 @@ function addWorm(){
    c*=.6+.4*smoothstep(-.7,1.6,p.y-texture2D(field,(origin+p.xz+.25)/256.).r);
    gl_FragColor=vec4(haze(c),1.);
   }`,type!==2)
- }
- part(436,160,1,0);part(81,160,1,1);part(3,3,4368,2)
 }
-addWorm()
+addWorm(436,160,1,0,0)
+addWorm(81,160,1,1,436*160*3)
+addWorm(3,3,4368,2,(436+81)*160*3)
+// The shader hangs each ring on the interpolated spine and only rotates it, so
+// the spine points around a tube plus its widest ring always enclose it.
+function boundWorm(){
+ for(const {sphere,from,to,radius} of segmentsOfWorm){
+  const a=T.MathUtils.clamp(Math.floor(from*2+1),0,111),b=T.MathUtils.clamp(Math.ceil(to*2+1),0,111)
+  const mid=(a+b>>1)*4
+  sphere.center.fromArray(profile,mid)
+  let reach=0
+  for(let i=a*4;i<=b*4;i+=4)reach=Math.max(reach,Math.hypot(profile[i]-profile[mid],profile[i+1]-profile[mid+1],profile[i+2]-profile[mid+2]))
+  sphere.radius=reach+radius+.05
+ }
+}
 
 // Place the boots and hooks on the curved surface. Blend inertial movement
 // from the planted feet to the shoulders and animate the two scarf layers.
-function addRider(){
- const data=decode('RIDER_BYTES'),count=new Uint32Array(data,0,1)[0]
- const g=new T.BufferGeometry()
- const xyz=Float32Array.from(new Int16Array(data,4,count*3),n=>n/11000)
+const rig=riderRig(MODELS.riderCount)
+uniforms.pose={value:rig.bones}
+uniforms.hookWeight={value:0}
+uniforms.hookSide={value:0}
+function buildRider(){
+ const g=new T.BufferGeometry(),count=MODELS.riderCount
+ const raw=unpack(decode(MODELS.position),new Int16Array(count*3),3)
+ const index=unpack(decode(MODELS.index),new Uint32Array(MODELS.riderIndices),3)
+ const xyz=new Float32Array(raw.length)
+ for(let i=0;i<raw.length;i++)xyz[i]=raw[i]/11000
  g.setAttribute('position',new T.BufferAttribute(xyz,3))
- g.setAttribute('tint',new T.BufferAttribute(new Uint8Array(data,4+6*count,count*4),4))
- g.setIndex(new T.BufferAttribute(new Uint32Array(data,4+10*count),1))
- g.computeVertexNormals()
- add(g,common+`
+ g.setAttribute('tint',new T.BufferAttribute(unpack(decode(MODELS.tint),new Uint8Array(count*4),4),4))
+ g.setAttribute('normal',new T.BufferAttribute(vertexNormals(xyz,index),3))
+ g.setIndex(new T.BufferAttribute(index,1))
+ g.setAttribute('joint',new T.BufferAttribute(rig.ids,1))
+ return g
+}
+add(buildRider,common+`
  attribute vec4 tint;
+ attribute float joint;
+ uniform mat4 pose[17];
+ uniform float hookWeight,hookSide;
  varying vec4 albedo;
  varying vec3 local;
  void main(){
@@ -276,15 +369,31 @@ function addRider(){
    q.z-=.21*u;
    q.y+=u*max(.0,pitch)*.65;
   }
+  vec3 posedNormal=normal;
+  if(hookWeight>0.){
+   mat4 bone=pose[int(joint)];
+   vec3 pulled=(bone*vec4(position,1.)).xyz;
+   if(tint.w==1.){
+    float tail=max(0.,-position.z-.19);
+    // The loose end trails in the slipstream independently of the torso.
+    vec3 neck=vec3(.02,1.14,-.29);
+    vec3 flow=vec3(.095*sin(5.*tail-8.*clock)-.35*hookSide,.03+.065*sin(7.*tail-11.*clock)-.17*max(turn,0.),-.78);
+    vec3 fold=position-neck-tail*vec3(.175,-.22,-1.);
+    vec3 cloth=(bone*vec4(neck,1.)).xyz+tail*flow+fold*vec3(.62,.62,.72);
+    pulled=mix(pulled,cloth,smoothstep(.0,.27,tail));
+   }
+   q=mix(q,pulled,hookWeight);
+   posedNormal=mix(normal,mat3(bone)*normal,hookWeight);
+  }
   q*=.9;
-  float anchor=smoothstep(.5,.87,abs(q.x));
+  float anchor=smoothstep(.5,.87,abs(mix(q.x,.9*position.x,hookWeight)));
   q.y+=mix(3.052+.061*q.x,2.837-.067*q.x,anchor);
   p=vec3(q.x,level(s),-s);
   p.yz+=frame(s)*q.yz;
   float seat=s-q.z;
   vec2 fixedPoint=vec2(level(seat),-seat)+frame(seat)*vec2(q.y,0.);
   p.yz=mix(fixedPoint,p.yz,smoothstep(.08,.78,local.y));
-  v=normal;v.yz=frame(s)*v.yz;
+  v=posedNormal;v.yz=frame(s)*v.yz;
   mat2 yaw=bearing(s);
   p.xz=centerAt(s).xz+yaw*vec2(p.x,p.z+s);
   v.xz=yaw*v.xz;
@@ -305,11 +414,14 @@ function addRider(){
   c+=vec3(1.,.76,.51)*(spec*(albedo.a==2.?.76:.115)+.24*pow(1.-max(dot(eye,n),0.),4.)*(.2+vis));
   gl_FragColor=vec4(haze(c),1.);
  }`,true)
-}
-addRider()
 
-const updateSplash=createSplash(T,scene,field,renderer,mobile)
+renderer.setRenderTarget(null)
+const updateSplash=createSplash(scene,field,renderer,mobile)
 updateSplash.uniforms.sun.value=sun
+renderer.compile(scene,cam)
+bake()
+for(const build of pending)build()
+const ride=new Ride(terrain)
 const $=selector=>document.querySelector(selector)
 const pause=$('#pause'),buttons=[...document.querySelectorAll('nav button')]
 const cameraRig=new RideCamera()
@@ -321,10 +433,12 @@ const controls=[...document.querySelectorAll('[data-control]')]
 // Latch a short key or finger tap until at least one simulation update.
 const pressed=new Set(),touches=new Map(),taps=new Set()
 const bindings={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'gas',ArrowUp:'gas',KeyS:'brake',ArrowDown:'brake',Space:'rise',ShiftLeft:'dive',ShiftRight:'dive'}
+let pendingHook=0,lastArrow='',lastTap=-Infinity
 function input(){
  const held=new Set([...Array.from(pressed,code=>bindings[code]),...touches.values(),...taps])
  taps.clear()
- const state={}
+ const state={hook:pendingHook}
+ pendingHook=0
  for(const name of Object.values(bindings))state[name]=held.has(name)
  return state
 }
@@ -334,6 +448,7 @@ function choose(i){
  $('#view span').textContent=views[i].name
 }
 function clearInput(){
+ pendingHook=0;lastArrow=''
  pressed.clear();touches.clear();taps.clear();pointers.clear()
  for(const button of controls)button.classList.remove('held')
 }
@@ -360,6 +475,9 @@ $('#reset').onclick=reset
 $('#help').onclick=()=>play(false)
 window.addEventListener('keydown',e=>{
  if(blocked()||e.altKey||e.ctrlKey||e.metaKey)return
+ if((e.code==='KeyQ'||e.code==='KeyE')&&playing&&!e.repeat){
+  pendingHook=e.code==='KeyQ'?1:-1;begin();return
+ }
  if(e.code==='KeyM'&&!e.repeat){sound.toggle();return}
  if(e.target.matches('input[type=range]')&&!playing&&e.code.startsWith('Arrow'))return
  if(e.code in bindings){
@@ -390,6 +508,13 @@ for(const b of controls){
  b.onpointerdown=e=>{
   if(!playing||blocked())return
   e.preventDefault();b.setPointerCapture(e.pointerId)
+  const action=b.dataset.control
+  if(action==='left'||action==='right'){
+   if(action===lastArrow&&e.timeStamp-lastTap<340&&!ride.hook.side){
+    pendingHook=action==='left'?1:-1
+    lastArrow=''
+   }else{lastArrow=action;lastTap=e.timeStamp}
+  }
   hold(e.pointerId,b);begin()
  }
  // Keep the current action across the gap between adjacent buttons.
@@ -438,9 +563,22 @@ if(mobile)portrait.addEventListener('change',()=>{
 })
 new ResizeObserver(resize).observe(canvas);resize()
 
+// Touch the page only when a reading changes, sparing layout and paint.
+const readings={}
+for(const id of ['speed','meter','distance','heading','dial','state'])readings[id]={el:$('#'+id),value:null}
+function show(id,value){
+ const reading=readings[id]
+ if(reading.value===value)return
+ reading.value=value
+ if(id==='meter'||id==='dial')reading.el.style.transform=value
+ else reading.el.textContent=value
+}
 const shadowTarget=new T.Vector3()
 function draw(dt){
- fillSpine(ride,profile)
+ rig.update(ride.hook)
+ uniforms.hookWeight.value=ride.hook.weight
+ uniforms.hookSide.value=ride.hook.side
+ fillSpine(ride,profile);boundWorm()
  uniforms.origin.value.set(ride.x,ride.z)
  uniforms.turn.value=ride.steer;uniforms.impact.value=ride.impact||0;uniforms.lift.value=ride.lift;uniforms.clock.value=ride.time
  updateSplash(ride,profile)
@@ -452,13 +590,13 @@ function draw(dt){
  renderer.setRenderTarget(depth);renderer.render(casters,light)
  renderer.setRenderTarget(null);renderer.render(scene,cam)
  const speed=Math.round(ride.speed*3.6)
- $('#speed').textContent=String(speed).padStart(2,'0')
- $('#meter').style.transform='scaleX('+ride.speed/maxSpeed+')'
- $('#distance').textContent=ride.distance<1000?Math.floor(ride.distance)+' m':(ride.distance/1000).toFixed(2)+' km'
+ show('speed',String(speed).padStart(2,'0'))
+ show('meter','scaleX('+ride.speed/maxSpeed+')')
+ show('distance',ride.distance<1000?Math.floor(ride.distance)+' m':(ride.distance/1000).toFixed(2)+' km')
  const deg=(Math.round(-ride.heading*180/Math.PI)%360+360)%360
- $('#heading').textContent=['N','NE','E','SE','S','SW','W','NW'][Math.round(deg/45)%8]+'  '+String(deg).padStart(3,'0')+'°'
- $('#dial').style.transform='rotate('+ride.heading+'rad)'
- $('#state').textContent=ride.lift<-.34?'Diving':ride.impact>.25?'Landing':ride.airborne?'Airborne':ride.lift>.34?'Breaching':speed?'Riding':'At rest'
+ show('heading',['N','NE','E','SE','S','SW','W','NW'][Math.round(deg/45)%8]+'  '+String(deg).padStart(3,'0')+'°')
+ show('dial','rotate('+ride.heading+'rad)')
+ show('state',ride.hook.side?(ride.hook.side>0?'Hook left':'Hook right'):ride.lift<-.34?'Diving':ride.impact>.25?'Landing':ride.airborne?'Airborne':ride.lift>.34?'Breaching':speed?'Riding':'At rest')
 }
 renderer.setAnimationLoop(now=>{
  if(blocked())return
@@ -468,5 +606,5 @@ renderer.setAnimationLoop(now=>{
   sound.update(ride,mode)
   if(!pointers.size&&ride.speed>0)orbit=T.MathUtils.damp(orbit,0,3.6,dt)
  }
- if(dirty||playing){dirty=false;draw(dt)}
+ if(dirty||playing){dirty=false;draw(dt);sound.warm()}
 })

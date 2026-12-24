@@ -159,6 +159,14 @@ if(record){
  await page.tap('#pause')
  await page.tap('#reset')
  assert.equal(await page.innerText('#view'),'Chase')
+ for(let i=0;i<2;i++){
+  await send('touchStart',await point('right'))
+  await send('touchEnd')
+ }
+ await page.waitForFunction(()=>document.querySelector('#state').textContent==='Hook right')
+ await page.tap('#pause')
+ await page.tap('#reset')
+ await page.waitForFunction(()=>document.querySelector('#state').textContent==='At rest')
 }else{
  const kb=page.keyboard
  const until=async predicate=>page.waitForFunction(predicate)
@@ -199,6 +207,12 @@ if(record){
  await kb.up('s');await kb.press('r')
  await until(()=>document.querySelector('#distance').textContent==='0 m')
  assert.equal(await page.innerText('nav button[aria-pressed=true]'),'Chase')
+ await kb.press('q')
+ await until(()=>document.querySelector('#state').textContent==='Hook left')
+ await until(()=>document.querySelector('#heading').textContent.endsWith('300°'))
+ await kb.press('r')
+ await kb.press('e')
+ await until(()=>document.querySelector('#state').textContent==='Hook right')
 }
 assert.deepEqual(errors,[])
 console.log('Passed',record?'recording':touch?'touch':'keyboard, camera, pause and reset')

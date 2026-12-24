@@ -17,6 +17,12 @@ To play offline, open [index.html](index.html) on GitHub and select **Download r
 
 The worm starts at rest. Accelerate to the speed you want, then release the key to cruise. There are no objectives or boundaries.
 
+### Hook turns
+
+Press **Q** to hook left or **E** to hook right. On a touchscreen, double-tap the steering arrow on that side. The rider raises a hook line, leans out and recovers as the worm carves a turn. The angle depends on entry speed, from 60° at low speed to 90° at full speed. Brake to cut the turn short.
+
+Chase and Rider cameras move in for the pull. Switch to Wide to see the full arc.
+
 ### Touch controls
 
 Play in landscape. Turning your device upright pauses the ride. Turn it sideways and tap **Resume** to continue.
@@ -31,6 +37,7 @@ Play in landscape. Turning your device upright pauses the ride. Turn it sideways
 |---|---|
 | W or Up | Accelerate |
 | A / D or Left / Right | Turn. Steering from a stop starts a slow ride. |
+| Q / E | Hook turn left / right |
 | S or Down | Brake to a stop |
 | Space | Tap to jump. Hold to stay raised, then release to land. |
 | Shift | Hold to dive, then release to rebound. Press Space as you release or within 0.23 seconds for extra lift. |

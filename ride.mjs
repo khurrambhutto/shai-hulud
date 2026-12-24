@@ -1,3 +1,4 @@
+import {HookTurn} from './hook.js'
 // The head lays down a path at fixed distance intervals, independent of frame rate.
 // Body segments follow that path, even while braking or riding in circles.
 const step=.25, capacity=1024
@@ -22,6 +23,7 @@ export class Ride {
   this.reset()
  }
  reset(){
+  this.hook=new HookTurn()
   this.x=this.z=this.heading=this.steer=this.time=this.distance=this.speed=this.lift=this.phase=0
   this.motion=0
   // height and climb are the head's offset from the sand and its rate.
@@ -140,17 +142,23 @@ export class Ride {
   this.lift=damp(this.lift,clamp(lift,-1,1),14,h)
  }
  advance(dt,keys){
+  if(keys.hook&&!keys.brake)this.hook.start(keys.hook,this.speed)
   while(dt>1e-9){
    const h=Math.min(dt,1/90)
    dt-=h
    this.time+=h
-   const turn=Number(!!keys.left)-Number(!!keys.right)
+   const hook=this.hook
+   const active=hook.side
+   const yaw=hook.advance(h,keys.brake)
+   if(active&&!hook.side)this.steer=0
+   const turn=hook.side ? hook.side*hook.lean*hook.weight : Number(!!keys.left)-Number(!!keys.right)
    this.steer=damp(this.steer,turn,6,h)
    if(keys.brake)this.speed=Math.max(0,this.speed-h*mix(13,4,this.air))
    else if(keys.gas)this.speed=Math.min(maxSpeed,this.speed+h*8)
+   else if(hook.side&&!hook.abort&&this.speed<10)this.speed=Math.min(10,this.speed+h*10)
    else if(turn&&this.speed<6)this.speed=Math.min(6,this.speed+h*7)
    const ds=h*this.speed
-   this.heading+=this.steer*ds/(13+.31*this.speed)
+   this.heading+=hook.side ? yaw : this.steer*ds/(13+.31*this.speed)
    this.motion=damp(this.motion,Math.min(1,this.speed/6),3,h)
    this.phase+=ds*.096
    const dx=Math.sin(this.heading),dz=Math.cos(this.heading)

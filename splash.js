@@ -1,5 +1,6 @@
 // Rows store past world-space spine positions. Once ejected, the sand
 // travels independently of the rider's subsequent steering or braking.
+import * as T from 'three'
 const LOOP=240,N=81,ROWS=52,STEP=.125
 const shared=`
 precision highp int;
@@ -7,6 +8,7 @@ uniform float clock;
 uniform sampler2D ground,body;
 uniform vec3 sun;
 uniform float rowPhase;
+uniform vec3 hookTrail;
 uniform vec2 origin,velocity;
 uvec3 pcg(uvec3 v){
  v=v*1664525u+1013904223u;
@@ -63,6 +65,14 @@ Contact touch(float s,float age,float side){
  float penetration=prev.y-dune(prev.xz)-m.y+dune(m.xz);
  c.strike=smoothstep(.28,1.36,penetration)*smoothstep(-.18,.22,e);
  c.power=smoothstep(0.,.4,e)*clamp(.22+1.25*abs(c.slope),0.,1.);
+ // Load the outside shoulder of the worm during a hook turn. Evaluate
+ // at emission time so older plumes keep moving after the rider recovers.
+ if(side*hookTrail.y<0.){
+  float entry=hookTrail.x-age-s/max(5.,m.w);
+  float skid=smoothstep(.84,1.62,entry)*(1.-smoothstep(2.45,3.02,entry));
+  skid*=1.-smoothstep(hookTrail.z,hookTrail.z+.35,entry);
+  c.strike=max(c.strike,skid*smoothstep(.01,.52,e)*smoothstep(4.,12.,c.speed));
+ }
  c.power=max(c.power,c.strike);
  c.speed=max(c.speed,6.*c.strike);
  return c;
@@ -242,25 +252,33 @@ void main(){
  float bulge=sqrt(1.-rr);
  vec3 flat_=centre+(right*uvq.x+up*uvq.y)*info.y;
  vec3 p=flat_+eye*bulge*info.y*.55;
+ // Fade where the puff meets the dunes and the hide instead of showing a cut line.
+ // Reject hidden pixels first: the noise below costs far more than these fades.
+ float rim=smoothstep(0.,.22,1.-rr);
+ if(info.x*rim<.0029)discard;
+ float gap=flat_.y-dune(flat_.xz);
+ float soft=smoothstep(-.08,mix(.3,.95,info.w),gap);
+ if(info.x*rim*soft<.0029)discard;
+ float s=length(flat_.xz);
+ if(s<34.){
+  float skin=length(flat_-spine(s,0.).xyz)-radius(s);
+  soft*=mix(1.,smoothstep(-.35,.7,skin),smoothstep(-1.6,.5,s)*(1.-smoothstep(30.,34.,s)));
+  if(info.x*rim*soft<.0029)discard;
+ }
  // Noise lives in the sand frame, shared by neighbours, so puffs merge into one cloud.
- 
  vec3 m=p+vec3(origin.x,0.,origin.y);
  m.y-=info.z*mix(.9,1.6,info.w);
  vec3 warp=vec3(texture(cloud,m*.05).r,texture(cloud,m.zxy*.05+.37).r,0.)-.5;
  vec3 w=m+warp.xyy*vec3(2.2,1.6,0.);
  float big=texture(cloud,w*.1).r;
  float mid=texture(cloud,w*.35+.21).r;
+ float cut=.16+.5*info.z;
+ // Even the densest fine noise could not make this pixel visible.
+ if((1.-rr)*.95+(big*.42+mid*.38-.299)*2.5<cut)discard;
  float fine=texture(cloud,w*mix(2.1,1.2,info.w)+.63).r;
  float n=big*.42+mid*.38+fine*.2;
  float body_=(1.-rr)*.95+(n-.5)*2.5;
- float cut=.16+.5*info.z;
- float dens=smoothstep(cut,cut+mix(.55,.8,info.w),body_)*smoothstep(0.,.22,1.-rr);
- // Fade where the puff meets the dunes and the hide instead of showing a cut line
- float gap=flat_.y-dune(flat_.xz);
- float soft=smoothstep(-.08,mix(.3,.95,info.w),gap);
- float s=length(flat_.xz);
- float skin=length(flat_-spine(s,0.).xyz)-radius(s);
- soft*=mix(1.,smoothstep(-.35,.7,skin),smoothstep(-1.6,.5,s)*(1.-smoothstep(30.,34.,s)));
+ float dens=smoothstep(cut,cut+mix(.55,.8,info.w),body_)*rim;
  float alpha=info.x*dens*soft;
  if(alpha<.003)discard;
  // One step towards the sun estimates how much dust shades this point
@@ -286,7 +304,8 @@ function random(seed){
 }
 
 // Tileable value-noise fbm
-function cloudTexture(T,rand){
+const lerp=(a,b,t)=>a+(b-a)*t
+function cloudTexture(rand){
  const S=48,out=new Float32Array(S**3)
  for(const[cells,gain]of[[6,.55],[12,.29],[24,.16]]){
   const grid=Float32Array.from({length:cells**3},rand),axis=[]
@@ -298,9 +317,8 @@ function cloudTexture(T,rand){
   for(const[z0,z1,fz]of axis)for(const[y0,y1,fy]of axis){
    const a=(z0*cells+y0)*cells,b=(z0*cells+y1)*cells,c=(z1*cells+y0)*cells,d=(z1*cells+y1)*cells
    for(const[x0,x1,fx]of axis){
-    const e=(a,b,t)=>a+(b-a)*t
-    out[o++]+=gain*e(e(e(grid[a+x0],grid[a+x1],fx),e(grid[b+x0],grid[b+x1],fx),fy),
-     e(e(grid[c+x0],grid[c+x1],fx),e(grid[d+x0],grid[d+x1],fx),fy),fz)
+    out[o++]+=gain*lerp(lerp(lerp(grid[a+x0],grid[a+x1],fx),lerp(grid[b+x0],grid[b+x1],fx),fy),
+     lerp(lerp(grid[c+x0],grid[c+x1],fx),lerp(grid[d+x0],grid[d+x1],fx),fy),fz)
    }
   }
  }
@@ -313,14 +331,15 @@ function cloudTexture(T,rand){
  return t
 }
 
-export function createSplash(T,scene,field,renderer,mobile=false){
+export function createSplash(scene,field,renderer,mobile=false){
  const rand=random(7919)
  const profile=new Float32Array(N*ROWS*4)
  const body=new T.DataTexture(profile,N,ROWS,T.RGBAFormat,T.FloatType)
  const uniforms={
   origin:{value:new T.Vector2()},velocity:{value:new T.Vector2()},clock:{value:0},rowPhase:{value:0},res:{value:new T.Vector2(1920,1080)},
   sun:{value:new T.Vector3(-.84,.45,-.46).normalize()},
-  body:{value:body},ground:{value:field},cloud:{value:cloudTexture(T,rand)}
+  hookTrail:{value:new T.Vector3()},
+  body:{value:body},ground:{value:field},cloud:{value:cloudTexture(rand)}
  }
  const viewport=new T.Vector4()
  if(renderer)renderer.getDrawingBufferSize(uniforms.res.value)
@@ -347,9 +366,15 @@ export function createSplash(T,scene,field,renderer,mobile=false){
  const jets=Array.from({length:760},(_,i)=>[i,cycles(1.7,2.6),rand()])
  layer(mobile?16000:52000,4,grainVertex,grainFragment,i=>[...jets[i%jets.length],i%43===0?1:0])
 
- let tick=-1
+ let tick=-1,cast=-10,side=0,stop=4
  function update(ride,spine){
   const phase=ride.time/STEP,now=Math.floor(phase),stride=N*4
+  if(ride.hook.side){
+   cast=ride.time-ride.hook.t
+   side=ride.hook.side
+   stop=ride.hook.abort?ride.hook.t-ride.hook.abort:4
+  }else if(ride.time<STEP||ride.time-cast>14)side=0
+  uniforms.hookTrail.value.set(ride.time-cast,side,stop)
   uniforms.clock.value=ride.time%LOOP
   uniforms.origin.value.set(ride.x,ride.z)
   uniforms.velocity.value.set(Math.sin(ride.heading)*ride.speed,Math.cos(ride.heading)*ride.speed)

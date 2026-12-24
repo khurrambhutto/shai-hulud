@@ -8,22 +8,39 @@ import dive from './audio/dive.mp3'
 import launch from './audio/launch.mp3'
 import impact from './audio/impact.mp3'
 import {maxSpeed} from './ride.mjs'
+import {decode} from './bytes.js'
 
 const tracks={score,wind,air,ground,grit,call,dive,launch,impact}
 const preferencesKey='crossing.sound.v1'
 
+// Unpack one clip per task after the first frame, ready for the first ride.
+const clips={}
+let warming
+const warm=()=>warming??=(async()=>{
+ for(const key in tracks){
+  await new Promise(done=>setTimeout(done))
+  clips[key]=decode(tracks[key]).buffer
+ }
+})()
+
 // Overlap the ends of the field recordings. A loop now wraps between
 // adjacent samples of the original, even with decoder padding.
-function seamless(ctx,clip){
- const overlap=Math.round(ctx.sampleRate*.85),length=clip.length-overlap
+function crossfade(ctx){
+ const overlap=Math.round(ctx.sampleRate*.85)
+ const fall=new Float64Array(overlap),rise=new Float64Array(overlap)
+ for(let i=0;i<overlap;i++){
+  const t=i/overlap*Math.PI/2
+  fall[i]=Math.cos(t);rise[i]=Math.sin(t)
+ }
+ return {overlap,fall,rise}
+}
+function seamless(ctx,clip,{overlap,fall,rise}){
+ const length=clip.length-overlap
  const out=ctx.createBuffer(clip.numberOfChannels,length,clip.sampleRate)
  for(let ch=0;ch<clip.numberOfChannels;ch++){
   const src=clip.getChannelData(ch),dst=out.getChannelData(ch)
   dst.set(src.subarray(overlap))
-  for(let i=0;i<overlap;i++){
-   const t=i/overlap*Math.PI/2
-   dst[length-overlap+i]=src[length+i]*Math.cos(t)+src[i]*Math.sin(t)
-  }
+  for(let i=0;i<overlap;i++)dst[length-overlap+i]=src[length+i]*fall[i]+src[i]*rise[i]
  }
  return out
 }
@@ -52,11 +69,12 @@ class Mix {
   this.pan=ctx.createStereoPanner()
   this.pan.connect(this.lowpass)
   this.loops={}
+  const fade=crossfade(ctx)
   this.shots=new Set()
   for(const key of ['score','wind','air','ground','grit']){
    const node=gain(key==='score'?this.music:key==='grit'?this.pan:this.lowpass)
    const source=ctx.createBufferSource()
-   source.buffer=key==='score'?buffers.score:seamless(ctx,buffers[key])
+   source.buffer=key==='score'?buffers.score:seamless(ctx,buffers[key],fade)
    source.loop=true
    source.connect(node)
    source.start()
@@ -164,9 +182,9 @@ export function gameSound(){
    if(!ctx){
     ctx=new AudioContext()
     button.dataset.status='loading'
-    Promise.all(Object.entries(tracks).map(async ([key,bytes])=>[
-     key,await ctx.decodeAudioData(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))
-    ])).then(entries=>{
+    warm().then(()=>Promise.all(Object.entries(clips).map(async ([key,buffer])=>[
+     key,await ctx.decodeAudioData(buffer)
+    ]))).then(entries=>{
      mix=new Mix(ctx,Object.fromEntries(entries))
      mix.volume(settings)
      button.dataset.status='ready'
@@ -192,7 +210,7 @@ export function gameSound(){
  }
  reflect(false)
  return {
-  unlock,toggle,
+  unlock,toggle,warm,
   update:(ride,mode)=>mix?.update(ride,mode),
   reset:()=>mix?.reset(),
   pause(active){
