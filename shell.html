@@ -104,7 +104,139 @@ small,#heading,#distance{font-size:11px;font-weight:600;letter-spacing:.13em;tex
  #rotate h1{font-size:clamp(22px,6vw,34px)}
  #rotate p{margin:0;font-size:15px;color:#f5dcb7}
 }
+/* Loading screen: a worm travels under the sand towards a thumper while the
+   game decodes and compiles. Every animation uses transform or opacity, so the
+   compositor keeps it moving while the main thread is busy. */
+#loading{
+ position:fixed;inset:0;z-index:10;overflow:hidden;display:grid;place-items:center;
+ background:radial-gradient(ellipse 120% 70% at 50% 108%,#c27a38,#6b3f1f 42%,#2a1a10 72%,#140d0a);
+ transition:opacity .8s cubic-bezier(.4,0,.2,1) .55s,visibility 0s 1.35s
+}
+#loading.arrived{opacity:0;visibility:hidden;pointer-events:none}
+#loading svg{width:auto;height:auto;fill:none;vertical-align:baseline}
+#loading .sun{
+ position:absolute;left:50%;top:58%;width:min(70vmin,520px);aspect-ratio:1;margin:calc(min(70vmin,520px)/-2);
+ border-radius:50%;background:radial-gradient(circle,#ffd99a 0 9%,#f2a85a55 22%,#d9813a22 45%,transparent 68%);
+ animation:glow 5s ease-in-out infinite alternate
+}
+@keyframes glow{from{opacity:.65;transform:scale(.94)}to{opacity:1;transform:scale(1.04)}}
+#loading .dunes{position:absolute;left:0;bottom:0;width:200vw;height:var(--h);animation:drift var(--t) linear infinite}
+#loading .far{--h:34vh;--t:90s;fill:#4a2c18;opacity:.75}
+#loading .mid{--h:25vh;--t:55s;fill:#341f12}
+#loading .near{--h:15vh;--t:32s;fill:#1d120b}
+@keyframes drift{to{transform:translateX(-50%)}}
+#loading .wind i{
+ position:absolute;left:0;top:var(--y);width:28vw;height:1px;opacity:0;
+ background:linear-gradient(90deg,transparent,#ffe2b380,transparent);
+ animation:gust var(--t) linear var(--d) infinite
+}
+@keyframes gust{0%{opacity:0;transform:translateX(-30vw)}20%,70%{opacity:.7}100%{opacity:0;transform:translateX(110vw)}}
+#loading .card{position:relative;display:grid;justify-items:center;gap:clamp(10px,3vh,20px);padding:24px;text-align:center;margin-top:-8vh}
+#loading small{color:#ffcf8a;letter-spacing:.42em;opacity:0;animation:rise .9s ease-out .1s forwards}
+#loading h1{
+ margin:0;font-size:clamp(26px,5.4vw,58px);font-weight:300;letter-spacing:.32em;margin-right:-.32em;
+ white-space:nowrap;text-shadow:0 2px 24px #ff9f4a55
+}
+#loading h1 span{display:inline-block;opacity:0;animation:rise .8s cubic-bezier(.2,.7,.2,1) calc(.25s + var(--i)*55ms) forwards}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+/* The track is a dune crest. The runner's right edge marks progress. */
+#loading .crossing{
+ --w:min(460px,72vw);position:relative;width:var(--w);height:44px;margin-top:6px;
+ opacity:0;animation:rise .8s ease-out .7s forwards
+}
+#loading .crossing::before{
+ content:'';position:absolute;left:0;right:0;bottom:8px;height:1px;
+ background:linear-gradient(90deg,#ffe5be10,#ffe5be59 15%,#ffe5be59 85%,#ffe5be10)
+}
+#loading .lane{position:absolute;inset:0;clip-path:inset(-40px -60px -40px 0)}
+#loading .runner{position:absolute;inset:0;transform:translateX(-100%);animation:approach 14s cubic-bezier(.15,.6,.3,1) .7s forwards}
+@keyframes approach{
+ 0%{transform:translateX(-100%)}18%{transform:translateX(-66%)}45%{transform:translateX(-38%)}
+ 75%{transform:translateX(-21%)}100%{transform:translateX(-9%)}
+}
+#loading .trail{
+ position:absolute;left:0;right:0;bottom:6px;height:5px;border-radius:3px;
+ background:repeating-linear-gradient(90deg,#ffd79b 0 3px,#e9a965 3px 5px,#ffe8c4 5px 9px) left/100% 100%,#ffd79b;
+ -webkit-mask:linear-gradient(90deg,transparent,#000 70%);mask:linear-gradient(90deg,transparent,#000 70%);
+ box-shadow:0 0 14px #ffb45e;opacity:.85
+}
+#loading .worm{position:absolute;right:-30px;bottom:7px;width:60px;height:24px}
+#loading .worm svg{display:block;width:60px;height:24px;transform-origin:50% 100%;animation:surge .9s ease-in-out infinite}
+@keyframes surge{0%,100%{transform:scale(1,1)}50%{transform:scale(1.06,.86)}}
+#loading .worm i{
+ position:absolute;left:var(--l);bottom:6px;width:var(--s);height:var(--s);border-radius:50%;
+ background:#ffe2b0;opacity:0;animation:spray var(--t) ease-out var(--d) infinite
+}
+@keyframes spray{0%{opacity:0;transform:none}15%{opacity:.9}100%{opacity:0;transform:translate(var(--x),var(--y)) scale(.4)}}
+#loading .thumper{position:absolute;right:-14px;bottom:8px;width:28px;height:34px}
+#loading .thumper svg{position:absolute;left:9px;bottom:0;width:10px;height:30px;stroke:#ffe5be;stroke-width:1.6;stroke-linecap:round;animation:thump 1.15s ease-in infinite}
+@keyframes thump{0%,100%{transform:none}8%{transform:translateY(-4px)}16%{transform:none}}
+#loading .thumper b{
+ position:absolute;left:-26px;bottom:-9px;width:80px;height:18px;border:1px solid #ffd59a;border-radius:50%;
+ opacity:0;animation:ring 2.3s ease-out infinite
+}
+#loading .thumper b+b{animation-delay:1.15s}
+@keyframes ring{0%{opacity:.9;transform:scale(.15)}100%{opacity:0;transform:scale(1.4)}}
+#loading .stages{position:relative;height:1.4em;width:100%;margin:2px 0 0;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:#f5dcb7}
+#loading .stages span{position:absolute;inset:0;opacity:0;animation:stage 1.8s ease-in-out calc(.9s + var(--i)*1.8s)}
+#loading .stages .last{animation:stage-last 1.8s ease-in-out calc(.9s + var(--i)*1.8s) forwards}
+@keyframes stage{0%,100%{opacity:0;transform:translateY(5px)}20%,80%{opacity:1;transform:none}}
+@keyframes stage-last{0%{opacity:0;transform:translateY(5px)}20%,100%{opacity:1;transform:none}}
+#loading .stages .done,#loading .stages .failed{animation:none}
+/* Arrival: the worm breaches and swallows the thumper. */
+#loading.arrived .worm svg{animation:breach .55s cubic-bezier(.3,0,.2,1) forwards}
+@keyframes breach{to{transform:translateY(-5px) scale(1.5,1.9)}}
+#loading.arrived .thumper svg{animation:swallowed .35s ease-in .25s forwards}
+@keyframes swallowed{to{opacity:0;transform:translateY(16px) rotate(24deg)}}
+#loading.arrived .thumper b{animation:burst .9s ease-out .3s forwards}
+@keyframes burst{0%{opacity:1;transform:scale(.3)}100%{opacity:0;transform:scale(3)}}
+#loading.arrived .stages span,#loading.failed .stages span{animation:none;opacity:0}
+#loading.arrived .stages .done,#loading.failed .stages .failed{opacity:1}
+#loading.failed .runner,#loading.failed .thumper *,#loading.failed .worm *{animation-play-state:paused}
+#loading.failed .stages{height:auto;max-width:360px;line-height:1.6;letter-spacing:.08em;text-transform:none;font-size:14px}
+#loading.failed .stages .failed{position:static}
+@media(max-height:460px){#loading .card{margin-top:-4vh;gap:8px}#loading .crossing{height:38px}}
+@media(prefers-reduced-motion:reduce){
+ #loading .sun,#loading .dunes,#loading .wind,#loading .worm *,#loading .thumper *{animation:none}
+ #loading .wind,#loading .worm i,#loading .thumper b{display:none}
+}
 </style>
+<div id="loading" role="status" aria-label="Loading Dune Crossing">
+<div class="sun"></div>
+<svg class="dunes far" viewBox="0 0 1600 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 110C120 60 240 60 360 100S680 160 800 110C920 60 1040 60 1160 100S1480 160 1600 110V300H0Z"/></svg>
+<div class="wind" aria-hidden="true"><i style="--y:38%;--t:5.2s;--d:.3s"></i><i style="--y:61%;--t:4.1s;--d:1.6s"></i><i style="--y:70%;--t:6s;--d:2.4s"></i><i style="--y:52%;--t:4.6s;--d:3.3s"></i><i style="--y:77%;--t:3.8s;--d:.9s"></i></div>
+<svg class="dunes mid" viewBox="0 0 1600 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 150C160 80 300 90 420 140S650 190 800 150C960 80 1100 90 1220 140S1450 190 1600 150V300H0Z"/></svg>
+<svg class="dunes near" viewBox="0 0 1600 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 130C90 70 230 50 400 120S640 170 800 130C890 70 1030 50 1200 120S1440 170 1600 130V300H0Z"/></svg>
+<div class="card">
+<small>Arrakis · Deep desert</small>
+<h1 aria-label="Dune Crossing"><span style="--i:0">D</span><span style="--i:1">U</span><span style="--i:2">N</span><span style="--i:3">E</span> <span style="--i:5">C</span><span style="--i:6">R</span><span style="--i:7">O</span><span style="--i:8">S</span><span style="--i:9">S</span><span style="--i:10">I</span><span style="--i:11">N</span><span style="--i:12">G</span></h1>
+<div class="crossing" aria-hidden="true">
+<div class="lane"><div class="runner"><div class="trail"></div><div class="worm">
+<svg viewBox="0 0 60 24"><defs><linearGradient id="mound" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe7c2"/><stop offset=".55" stop-color="#e6a462"/><stop offset="1" stop-color="#9c5a2a"/></linearGradient></defs><path fill="url(#mound)" d="M0 24C12 24 16 6 32 5C46 4 50 22 60 24Z"/><path d="M19 13C24 9 30 8 37 9M24 18C29 15 35 14 42 15" stroke="#fff3dc" stroke-width="1.2" stroke-linecap="round" opacity=".7"/></svg>
+<i style="--l:14px;--s:3px;--t:.9s;--d:0s;--x:-26px;--y:-16px"></i><i style="--l:20px;--s:2px;--t:1.1s;--d:.25s;--x:-34px;--y:-9px"></i><i style="--l:10px;--s:2px;--t:.8s;--d:.5s;--x:-18px;--y:-20px"></i><i style="--l:24px;--s:3px;--t:1s;--d:.7s;--x:-40px;--y:-4px"></i><i style="--l:16px;--s:2px;--t:.95s;--d:.4s;--x:-22px;--y:-26px"></i>
+</div></div></div>
+<div class="thumper"><b></b><b></b><svg viewBox="0 0 10 30"><path d="M5 2V30M2 2H8M2 9H8"/></svg></div>
+</div>
+<p class="stages"><span style="--i:0">Planting the thumper</span><span style="--i:1">Reading the wind</span><span style="--i:2">Raising the dunes</span><span class="last" style="--i:3">Listening for Shai-Hulud</span><span class="done">Shai-Hulud has come</span><span class="failed">The desert did not load. This game needs a WebGL 2 browser with hardware acceleration.</span></p>
+</div>
+<script>
+// The game calls splashScreen.done() after its first frame
+window.splashScreen=(()=>{
+ const el=document.getElementById('loading'),runner=el.querySelector('.runner')
+ const fail=()=>{if(!el.classList.contains('arrived'))el.classList.add('failed')}
+ addEventListener('error',fail)
+ return {done(){
+  if(el.classList.contains('arrived')||el.classList.contains('failed'))return
+  removeEventListener('error',fail)
+  const from=getComputedStyle(runner).transform
+  runner.style.animation='none'
+  runner.animate([{transform:from},{transform:'none'}],{duration:500,easing:'cubic-bezier(.5,0,.2,1)',fill:'forwards'})
+  el.classList.add('arrived')
+  el.addEventListener('transitionend',e=>{if(e.target===el&&e.propertyName==='opacity')el.remove()})
+ }}
+})()
+</script>
+</div>
 <aside id="rotate" role="status">
 <small>Dune Crossing</small>
 <svg aria-hidden="true" viewBox="0 0 84 84"><g transform="rotate(-35 42 42)"><rect x="14" y="27" width="56" height="30" rx="5"/><path d="M63 38v8"/></g><path d="M13 37A29 29 0 0 1 43 12l-7-6m7 6-7 7M71 47a29 29 0 0 1-30 25l7 6m-7-6 7-7"/></svg>

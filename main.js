@@ -598,7 +598,10 @@ function draw(dt){
  show('dial','rotate('+ride.heading+'rad)')
  show('state',ride.hook.side?(ride.hook.side>0?'Hook left':'Hook right'):ride.lift<-.34?'Diving':ride.impact>.25?'Landing':ride.airborne?'Airborne':ride.lift>.34?'Breaching':speed?'Riding':'At rest')
 }
+let loading=true
 renderer.setAnimationLoop(now=>{
+ // Lift the loading screen once the first frame has been drawn
+ if(loading){loading=false;requestAnimationFrame(()=>window.splashScreen?.done())}
  if(blocked())return
  const dt=Math.max(0,Math.min(.08,(now-last)/1000));last=now
  if(playing&&dt>0){
