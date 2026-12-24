@@ -7,11 +7,15 @@ import * as T from 'three'
 import { createSplash } from './splash.js'
 
 const canvas=document.querySelector('canvas')
-const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
+const mobile=document.documentElement.classList.contains('touchscreen')
+const portrait=matchMedia('(orientation:portrait)')
+const blocked=()=>mobile&&portrait.matches
+const renderer=new T.WebGLRenderer({canvas,antialias:!mobile,powerPreference:'high-performance'})
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(39,1,.05,390)
 const sun=new T.Vector3(-.86,.297,.421).normalize()
-const depth=new T.WebGLRenderTarget(1536,1536)
-depth.depthTexture=new T.DepthTexture(1536,1536)
+const shadowSize=mobile?1024:1536
+const depth=new T.WebGLRenderTarget(shadowSize,shadowSize)
+depth.depthTexture=new T.DepthTexture(shadowSize,shadowSize)
 depth.depthTexture.compareFunction=T.LessEqualCompare
 depth.depthTexture.magFilter=depth.depthTexture.minFilter=T.LinearFilter
 const light=new T.OrthographicCamera(-20,20,20,-20,1,100)
@@ -106,7 +110,8 @@ add(new T.SphereGeometry(295,48,32),common+`void main(){p=position+cameraPositio
 }`)
 
 // Dense mesh nearby and progressively larger cells towards the horizon.
-const ground=new T.PlaneGeometry(2,2,400,400)
+const segments=mobile?240:400
+const ground=new T.PlaneGeometry(2,2,segments,segments)
 ground.rotateX(-Math.PI/2)
 const pos=ground.attributes.position
 const spread=u=>u*(38+165*u**4)
@@ -303,14 +308,16 @@ function addRider(){
 }
 addRider()
 
-const updateSplash=createSplash(T,scene,field,renderer)
+const updateSplash=createSplash(T,scene,field,renderer,mobile)
 updateSplash.uniforms.sun.value=sun
 const $=selector=>document.querySelector(selector)
 const pause=$('#pause'),buttons=[...document.querySelectorAll('nav button')]
 const cameraRig=new RideCamera()
 const sound=gameSound()
 let mode=0,orbit=0,zoom=1,playing=true,last=performance.now(),dirty=true
-let started=false,drag=null
+let started=false
+const pointers=new Map()
+const controls=[...document.querySelectorAll('[data-control]')]
 // Latch a short key or finger tap until at least one simulation update.
 const pressed=new Set(),touches=new Map(),taps=new Set()
 const bindings={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'gas',ArrowUp:'gas',KeyS:'brake',ArrowDown:'brake',Space:'rise',ShiftLeft:'dive',ShiftRight:'dive'}
@@ -324,11 +331,15 @@ function input(){
 function choose(i){
  mode=i;orbit=0;zoom=1;cameraRig.reset();dirty=true
  buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
- $('#view').textContent=views[i].name
+ $('#view span').textContent=views[i].name
+}
+function clearInput(){
+ pressed.clear();touches.clear();taps.clear();pointers.clear()
+ for(const button of controls)button.classList.remove('held')
 }
 function play(active){
  sound.pause(!active)
- playing=active;last=performance.now();pressed.clear();touches.clear();taps.clear()
+ playing=active;last=performance.now();clearInput()
  document.body.classList.toggle('paused',!playing)
  pause.setAttribute('aria-label',playing?'Pause':'Resume')
  pause.querySelector('path').setAttribute('d',playing?'M2 1h3v12H2zm7 0h3v12H9z':'M2 1L13 7L2 13Z')
@@ -348,7 +359,7 @@ $('#resume').onclick=()=>play(true)
 $('#reset').onclick=reset
 $('#help').onclick=()=>play(false)
 window.addEventListener('keydown',e=>{
- if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(blocked()||e.altKey||e.ctrlKey||e.metaKey)return
  if(e.code==='KeyM'&&!e.repeat){sound.toggle();return}
  if(e.target.matches('input[type=range]')&&!playing&&e.code.startsWith('Arrow'))return
  if(e.code in bindings){
@@ -366,22 +377,65 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>pressed.delete(e.code))
 window.addEventListener('blur',()=>{if(playing&&(started||document.querySelector("#sound").dataset.status))play(false)})
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing&&(started||document.querySelector("#sound").dataset.status))play(false)})
-document.querySelectorAll('[data-control]').forEach(b=>{
+function hold(id,button){
+ const action=button?.dataset.control
+ if(touches.get(id)===action)return
+ if(action){
+  taps.add(action);touches.set(id,action)
+ }else touches.delete(id)
+ const held=new Set(touches.values())
+ for(const b of controls)b.classList.toggle('held',held.has(b.dataset.control))
+}
+for(const b of controls){
  b.onpointerdown=e=>{
+  if(!playing||blocked())return
   e.preventDefault();b.setPointerCapture(e.pointerId)
-  taps.add(b.dataset.control);touches.set(e.pointerId,b.dataset.control);begin();b.classList.add('held')
+  hold(e.pointerId,b);begin()
  }
- b.onlostpointercapture=e=>{touches.delete(e.pointerId);b.classList.remove('held')}
-})
-canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e.pointerId}
-canvas.onlostpointercapture=()=>{drag=null}
-canvas.onpointermove=e=>{if(drag===e.pointerId){orbit-=e.movementX*.007;dirty=true}}
-canvas.onwheel=e=>{e.preventDefault();zoom=T.MathUtils.clamp(zoom*Math.exp(e.deltaY*.0008),.76,1.7);dirty=true}
+ // Keep the current action across the gap between adjacent buttons.
+ b.onpointermove=e=>{
+  if(!touches.has(e.pointerId))return
+  const next=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-control]')
+  if(next?.parentElement===b.parentElement)hold(e.pointerId,next)
+ }
+ b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>hold(e.pointerId,null)
+}
+// Some mobile browsers only grant audio playback on touch release.
+$('.touch').addEventListener('touchend',()=>{if(playing&&started&&!blocked())sound.unlock()},{passive:true})
+const magnify=factor=>{zoom=T.MathUtils.clamp(zoom*factor,.76,1.7);dirty=true}
+canvas.onpointerdown=e=>{
+ if(!playing||blocked()||pointers.size>=2)return
+ canvas.setPointerCapture(e.pointerId)
+ pointers.set(e.pointerId,e)
+}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>pointers.delete(e.pointerId)
+canvas.onpointermove=e=>{
+ const prev=pointers.get(e.pointerId)
+ if(!prev)return
+ if(pointers.size===2){
+  const other=[...pointers.values()].find(p=>p!==prev)
+  const span=p=>Math.max(8,Math.hypot(p.clientX-other.clientX,p.clientY-other.clientY))
+  magnify(span(prev)/span(e))
+ }else orbit-=(e.clientX-prev.clientX)*.007
+ pointers.set(e.pointerId,e);dirty=true
+}
+canvas.onwheel=e=>{e.preventDefault();magnify(Math.exp(e.deltaY*.0008))}
 function resize(){
+ if(blocked()||!canvas.clientHeight||!canvas.clientWidth)return
  dirty=true;cam.aspect=canvas.clientWidth/canvas.clientHeight
- renderer.setPixelRatio(Math.min(devicePixelRatio,1.5,1920/canvas.clientWidth))
+ const budget=mobile?Math.sqrt(800000/(canvas.clientWidth*canvas.clientHeight)):Infinity
+ renderer.setPixelRatio(Math.min(devicePixelRatio,1.5,1920/canvas.clientWidth,budget))
  renderer.setSize(canvas.clientWidth,canvas.clientHeight,false)
 }
+if(mobile)portrait.addEventListener('change',()=>{
+ if(blocked()){
+  if(playing&&started)play(false)
+  else clearInput()
+ }else{
+  last=performance.now()
+  resize()
+ }
+})
 new ResizeObserver(resize).observe(canvas);resize()
 
 const shadowTarget=new T.Vector3()
@@ -407,11 +461,12 @@ function draw(dt){
  $('#state').textContent=ride.lift<-.34?'Diving':ride.impact>.25?'Landing':ride.airborne?'Airborne':ride.lift>.34?'Breaching':speed?'Riding':'At rest'
 }
 renderer.setAnimationLoop(now=>{
+ if(blocked())return
  const dt=Math.max(0,Math.min(.08,(now-last)/1000));last=now
  if(playing&&dt>0){
   ride.advance(dt,input())
   sound.update(ride,mode)
-  if(drag===null&&ride.speed>0)orbit=T.MathUtils.damp(orbit,0,3.6,dt)
+  if(!pointers.size&&ride.speed>0)orbit=T.MathUtils.damp(orbit,0,3.6,dt)
  }
  if(dirty||playing){dirty=false;draw(dt)}
 })

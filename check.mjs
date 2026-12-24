@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 const browser=await chromium.launch({executablePath:process.env.CHROME,args:['--use-angle=gl','--enable-gpu','--ozone-platform=x11','--ignore-gpu-blocklist']})
 const width=Number(process.env.WIDTH||896),height=Number(process.env.HEIGHT||504)
 const record=process.argv.includes('--record'),touch=process.argv.includes('--touch')
-const page=await browser.newPage({viewport:{width,height},hasTouch:touch})
+const page=await browser.newPage({viewport:{width,height},hasTouch:touch,isMobile:touch,deviceScaleFactor:touch?2:1})
 const errors=[]
 page.on('pageerror',e=>errors.push(e.message))
 page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
@@ -63,7 +63,7 @@ if(record)await page.addInitScript(()=>{
  }
 })
 try{
-await page.goto('file://'+process.cwd()+'/index.html')
+await page.goto(process.env.GAME_URL||'file://'+process.cwd()+'/index.html')
 const shot=async name=>{if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+name+'.jpg'})}
 if(record){
  const transitions={0:'+w',17:'+d',34:'-d',42:'+Space',45:'-Space',56:'-w',59:'c',
@@ -81,22 +81,84 @@ if(record){
  assert.equal(pcm.length,48000*11*4)
  fs.writeFileSync(process.env.PREFIX+'.pcm',pcm)
 }else if(touch){
- await page.waitForTimeout(450)
- await shot('mobile')
  const session=await page.context().newCDPSession(page)
- const points=await Promise.all(['gas','left'].map(async(key,id)=>{
-  const rect=await page.locator('[data-control='+key+']').boundingBox()
-  return {id,x:rect.x+rect.width/2,y:rect.y+rect.height/2}
- }))
- await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points})
- await page.waitForTimeout(1050)
- await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
- assert.notEqual(await page.innerText('#speed'),'00')
- assert.notEqual(await page.innerText('#heading'),'N 000°')
+ const send=(type,...touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints})
+ const point=async(key,id=1)=>{
+  const r=await page.locator('[data-control='+key+']').boundingBox()
+  return {id,x:r.x+r.width/2,y:r.y+r.height/2}
+ }
+ const portrait={width:Math.min(width,height),height:Math.max(width,height)}
+ const landscape={width:portrait.height,height:portrait.width}
+ async function rotate(size){
+  await page.setViewportSize(size)
+  if(size===portrait){
+   await page.locator('#rotate').waitFor()
+   assert.equal(await page.locator('canvas').isVisible(),false)
+   assert.equal(await page.locator('.touch').isVisible(),false)
+  }else{
+   await page.locator('#rotate').waitFor({state:'hidden'})
+   await page.waitForFunction(()=>{
+    const {width,height}=document.querySelector('canvas')
+    return width>height&&width*height<=800000
+   })
+  }
+ }
+ await rotate(portrait)
+ await shot('rotate')
+ await page.keyboard.press('w')
+ await rotate(landscape)
+ await page.locator('.touch').waitFor()
+ assert.equal(await page.innerText('#speed'),'00')
+ await shot('mobile')
+ // Both thumb clusters must be reachable, leave the center open and
+ // clear the edges even on short landscape viewports.
+ const rects=await page.locator('header button:visible,.touch button').evaluateAll(
+  buttons=>buttons.map(b=>b.getBoundingClientRect().toJSON()))
+ assert.equal(rects.length,9)
+ for(const [i,r] of rects.entries()){
+  assert(r.width>=44&&r.height>=44)
+  assert(r.left>=0&&r.top>=0&&r.right<=landscape.width&&r.bottom<=landscape.height)
+  if(i>=3)assert(r.right<landscape.width*.4||r.left>landscape.width*.6)
+  for(const other of rects.slice(0,i))
+   assert(other.left>=r.right||other.right<=r.left||other.bottom<=r.top||other.top>=r.bottom)
+ }
+ const gas=await point('gas'),left=await point('left',2)
+ await send('touchStart',gas,left)
+ await page.waitForFunction(()=>Number(document.querySelector('#speed').textContent)>12&&document.querySelector('#heading').textContent!=='N 000°')
+ await send('touchMove',await point('dive'),left)
+ await page.waitForFunction(()=>document.querySelector('#state').textContent==='Diving')
+ await send('touchMove',await point('rise'),left)
+ await page.waitForFunction(()=>['Airborne','Breaching'].includes(document.querySelector('#state').textContent))
+ await send('touchEnd')
  await page.waitForFunction(()=>document.querySelector('#sound').dataset.status==='ready'&&window.peak()>.001)
+ assert.equal(await page.locator('.held').count(),0)
  await shot('touch')
- await page.click('#pause')
+ await page.tap('#view')
+ assert.equal(await page.innerText('#view'),'Rider')
+ const {width:w,height:h}=landscape
+ await send('touchStart',{id:1,x:w*.44,y:h/2},{id:2,x:w*.56,y:h/2})
+ await send('touchMove',{id:1,x:w*.38,y:h/2},{id:2,x:w*.62,y:h/2})
+ await send('touchEnd')
+ await send('touchStart',gas)
+ await page.locator('.held').waitFor()
+ await rotate(portrait)
+ await send('touchEnd')
+ await page.waitForFunction(()=>window.liveAudio.state==='suspended')
+ const distance=await page.innerText('#distance')
+ await rotate(landscape)
+ await page.locator('#resume').waitFor()
+ assert.equal(await page.innerText('#distance'),distance)
+ assert.equal(await page.locator('.held').count(),0)
+ assert.equal(await page.locator('#menu kbd').first().isVisible(),false)
+ assert(await page.locator('#menu').evaluate(el=>el.scrollHeight<=el.clientHeight+1))
  await shot('touch-menu')
+ await page.tap('#resume')
+ await send('touchStart',await point('brake'))
+ await page.waitForFunction(()=>document.querySelector('#speed').textContent==='00')
+ await send('touchCancel')
+ await page.tap('#pause')
+ await page.tap('#reset')
+ assert.equal(await page.innerText('#view'),'Chase')
 }else{
  const kb=page.keyboard
  const until=async predicate=>page.waitForFunction(predicate)

@@ -9,13 +9,23 @@ Ride a giant sandworm across a sea of dunes. Dive beneath a ridge, then release 
 [play]: https://shai-hulud-1rj.pages.dev/
 [demo]: https://cdn.jsdelivr.net/gh/khurrambhutto/shai-hulud@99b831c/crossing.mp4
 
-Press **W** or hold **Go** to start riding. Use a WebGL 2 browser with hardware acceleration.
+Press **W** to start riding. On a phone or tablet, turn to landscape and hold **Go**. Use a WebGL 2 browser with hardware acceleration.
 
 To play offline, open [index.html](index.html) on GitHub and select **Download raw file**. Open the saved file in your browser. The game includes the models, audio and Three.js.
 
 ## Riding
 
 The worm starts at rest. Accelerate to the speed you want, then release the key to cruise. There are no objectives or boundaries.
+
+### Touch controls
+
+Play in landscape. Turning your device upright pauses the ride. Turn it sideways and tap **Resume** to continue.
+
+- **Left thumb** — Steer with the arrows. Slide between them to change direction.
+- **Right thumb** — Hold **Go** to accelerate, release to cruise, or hold **Brake** to stop. Hold **Jump** to stay high. Slide from **Dive** to **Jump** for extra lift.
+- **Camera** — Drag on the desert to look around, pinch to zoom, or tap the camera button to cycle views.
+
+### Keyboard and mouse
 
 | Input | Action |
 |---|---|
@@ -29,8 +39,6 @@ The worm starts at rest. Accelerate to the speed you want, then release the key 
 | P or Escape | Pause or resume |
 | R | Return to the starting ridge |
 | M or speaker button | Mute or restore sound |
-
-On a touchscreen, hold Go and a direction at the same time. Use the camera controls at the top of the screen to switch views.
 
 [![Side view of the worm jumping over a ridge and diving back into the sand](docs/ride.webp)][demo]
 

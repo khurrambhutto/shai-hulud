@@ -313,7 +313,7 @@ function cloudTexture(T,rand){
  return t
 }
 
-export function createSplash(T,scene,field,renderer){
+export function createSplash(T,scene,field,renderer,mobile=false){
  const rand=random(7919)
  const profile=new Float32Array(N*ROWS*4)
  const body=new T.DataTexture(profile,N,ROWS,T.RGBAFormat,T.FloatType)
@@ -342,10 +342,10 @@ export function createSplash(T,scene,field,renderer){
  }
  const cycles=(lo,hi)=>Math.round(LOOP/(lo+(hi-lo)*rand()))
  const dust=(kind,lo,hi)=>i=>[i+kind*5000,cycles(lo,hi),rand(),kind]
- layer(340,2,dustVertex,dustFragment,dust(1,3.2,5.2))
- layer(560,3,dustVertex,dustFragment,dust(0,1.1,1.8))
+ layer(mobile?180:340,2,dustVertex,dustFragment,dust(1,3.2,5.2))
+ layer(mobile?300:560,3,dustVertex,dustFragment,dust(0,1.1,1.8))
  const jets=Array.from({length:760},(_,i)=>[i,cycles(1.7,2.6),rand()])
- layer(52000,4,grainVertex,grainFragment,i=>[...jets[i%jets.length],i%43===0?1:0])
+ layer(mobile?16000:52000,4,grainVertex,grainFragment,i=>[...jets[i%jets.length],i%43===0?1:0])
 
  let tick=-1
  function update(ride,spine){
